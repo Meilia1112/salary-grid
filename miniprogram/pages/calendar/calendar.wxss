@@ -1,7 +1,9 @@
-.calendar-head { display:flex; justify-content:space-between; align-items:flex-end; gap:20rpx; }
-.month-title { display:block; margin-bottom:0; }
-.calendar-actions { display:flex; gap:10rpx; }
-.current { min-height:68rpx; padding:0 18rpx; line-height:64rpx; }
+.calendar-head { display:flex; justify-content:space-between; align-items:center; gap:20rpx; }
+.calendar-head>view:first-child { min-width:0; flex:1; }
+.month-title { margin:8rpx 0 0; white-space:nowrap; }
+.calendar-actions { flex:none; display:flex; align-items:center; gap:10rpx; }
+.calendar-actions button { margin:0; }
+.current { width:96rpx; height:68rpx; min-height:68rpx; padding:0; }
 .calendar-summary { margin-top:30rpx; background:#3155ff; color:#fff; box-shadow:9rpx 9rpx 0 #ffd84d; }
 .calendar-summary .summary-label { color:#e2e6ff; }
 .calendar-scroll { margin-top:32rpx; }

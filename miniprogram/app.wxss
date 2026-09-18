@@ -1,9 +1,9 @@
-page { min-height: 100%; background: #f3f7f6; color: #17151f; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; }
+page { min-height: 100%; background: #f3f7f6; color: #17151f; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 28rpx; line-height: 1.45; }
 view, text, button, input, textarea, picker { box-sizing: border-box; letter-spacing: 0; }
 button::after { border: 0; }
 .page { min-height: 100vh; padding: 36rpx 28rpx 70rpx; }
-.eyebrow { color: #c92643; font-size: 20rpx; font-weight: 800; }
-.page-title { margin: 10rpx 0 34rpx; font-size: 46rpx; font-weight: 800; line-height: 1.2; }
+.eyebrow { display: block; color: #c92643; font-size: 20rpx; font-weight: 700; line-height: 1.4; }
+.page-title { display: block; margin: 10rpx 0 34rpx; font-size: 46rpx; font-weight: 800; line-height: 1.22; overflow-wrap: break-word; }
 .section-head { margin: 46rpx 0 20rpx; display: flex; justify-content: space-between; align-items: flex-end; gap: 20rpx; }
 .section-title { display: block; margin-top: 4rpx; font-size: 34rpx; font-weight: 800; }
 .muted { color: #5f6270; }
@@ -14,10 +14,10 @@ button::after { border: 0; }
 .summary-item + .summary-item { border-left: 3rpx solid #17151f; }
 .summary-label { display: block; margin-bottom: 10rpx; color: #5f6270; font-size: 19rpx; }
 .summary-value { display: block; font-size: 32rpx; font-weight: 800; word-break: break-all; }
-.primary, .secondary, .danger, .icon-button { min-height: 72rpx; padding: 0 26rpx; border: 4rpx solid #17151f; border-radius: 0; background: #3155ff; color: #fff; font-size: 24rpx; font-weight: 800; line-height: 68rpx; box-shadow: 5rpx 5rpx 0 #17151f; }
+.primary, .secondary, .danger, .icon-button { width: auto; min-height: 72rpx; margin: 0; padding: 0 26rpx; display: inline-flex; justify-content: center; align-items: center; border: 4rpx solid #17151f; border-radius: 0; background: #3155ff; color: #fff; font-size: 24rpx; font-weight: 800; line-height: 1; box-shadow: 5rpx 5rpx 0 #17151f; }
 .secondary { background: #fffefa; color: #17151f; }
 .danger { background: #ffd8de; color: #c92643; }
-.icon-button { width: 68rpx; min-height: 68rpx; padding: 0; background: #ffd84d; color: #17151f; line-height: 64rpx; }
+.icon-button { width: 68rpx; height: 68rpx; min-height: 68rpx; flex: 0 0 68rpx; padding: 0; background: #ffd84d; color: #17151f; }
 .text-button { padding: 0; border: 0; background: transparent; color: #3155ff; font-size: 23rpx; font-weight: 700; line-height: 1.4; }
 .progress { height: 18rpx; border: 4rpx solid #17151f; background: #fff; overflow: hidden; }
 .progress-fill { height: 100%; background: #ff4d5f; }
