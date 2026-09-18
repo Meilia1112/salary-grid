@@ -8,8 +8,9 @@
 .book-flow { margin-top:36rpx; gap:28rpx; color:#5f6270; font-size:21rpx; }
 .book-balance { margin-top:20rpx; padding-top:20rpx; justify-content:space-between; border-top:4rpx solid #17151f; font-size:23rpx; }
 .book-balance text:last-child { font-size:34rpx; font-weight:800; }
-.detail-actions { justify-content:space-between; gap:16rpx; }
-.detail-actions>view { gap:12rpx; }
+.detail-actions { display:grid; grid-template-columns:140rpx minmax(0,1fr); gap:16rpx; }
+.detail-actions>view { min-width:0; display:grid; grid-template-columns:1fr 1fr; gap:12rpx; }
+.detail-actions button { width:100%; min-width:0; padding:0 12rpx; white-space:nowrap; }
 .active-head { margin:54rpx 0 30rpx; }
 .active-title { display:block; margin:7rpx 0 0; }
 .transaction-empty { margin-top:42rpx; }
