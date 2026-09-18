@@ -1,0 +1,26 @@
+<view class="page">
+  <text class="eyebrow">TODAY / 今日进度</text>
+  <view class="hero panel">
+    <view class="hero-head"><text class="status">● {{status}}</text><text class="muted small">{{shift}}</text></view>
+    <text class="hero-label">{{countdownLabel}}</text>
+    <text class="countdown">{{countdown}}</text>
+    <view class="income-box">
+      <text class="eyebrow">本班累计</text><text class="earned">{{earned}}</text>
+      <view><text class="small muted">{{hourly}} / 小时</text><text class="small muted">{{second}} / 秒</text></view>
+    </view>
+    <view class="progress-row"><text>今日进度 {{progress}}%</text><text>{{shift}}</text></view>
+    <view class="progress"><view class="progress-fill" style="width:{{progress}}%"></view></view>
+  </view>
+
+  <view class="net panel">
+    <text class="eyebrow">扣除计划支出后</text><text class="net-title">每个工作日可留下 {{dailyNet}}</text>
+    <text class="muted small">每日分摊支出 {{deductions}}</text>
+    <view class="net-footer"><text>本月预计纯收入</text><text>{{monthlyNet}}</text></view>
+  </view>
+
+  <view class="quick-grid">
+    <view class="quick panel"><text class="eyebrow">本月累计</text><text class="quick-value">{{monthEarned}}</text><text class="muted small">完成 {{completedDays}} 个工作日</text></view>
+    <view class="quick panel"><text class="eyebrow">片刻记录</text><text class="quick-value break-value">{{breakSummary}}</text><button class="primary" bindtap="toggleBreak">{{breakText}}</button></view>
+  </view>
+  <button class="text-button convert-link" bindtap="goConvert">查看时间换算与心愿计划 →</button>
+</view>

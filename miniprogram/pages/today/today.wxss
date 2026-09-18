@@ -1,0 +1,18 @@
+.hero { padding: 34rpx 30rpx; border-top: 18rpx solid #3155ff; background: #fff1a8; }
+.hero-head,.progress-row,.net-footer { display:flex; justify-content:space-between; gap:20rpx; }
+.status { font-size:24rpx; font-weight:800; }
+.hero-label { display:block; margin-top:70rpx; color:#5f6270; font-size:24rpx; }
+.countdown { display:block; margin:10rpx 0 36rpx; font-size:92rpx; font-weight:800; line-height:1; font-variant-numeric:tabular-nums; }
+.income-box { padding:26rpx; border:5rpx solid #17151f; background:#fffefa; box-shadow:7rpx 7rpx 0 #ff4d5f; }
+.earned { display:block; margin:12rpx 0; font-size:52rpx; font-weight:800; }
+.income-box view { display:flex; justify-content:space-between; }
+.progress-row { margin:34rpx 0 10rpx; color:#5f6270; font-size:20rpx; }
+.net { margin-top:34rpx; padding:28rpx; border-left:18rpx solid #00a7a0; background:#bcefe7; }
+.net-title { display:block; margin:10rpx 0; font-size:34rpx; font-weight:800; }
+.net-footer { margin-top:24rpx; padding-top:20rpx; border-top:4rpx solid #17151f; font-weight:800; }
+.quick-grid { margin-top:34rpx; display:grid; grid-template-columns:1fr 1fr; gap:18rpx; }
+.quick { min-height:250rpx; padding:24rpx; box-shadow:6rpx 6rpx 0 #3155ff; }
+.quick-value { display:block; margin:24rpx 0 10rpx; font-size:34rpx; font-weight:800; }
+.break-value { font-size:25rpx; }
+.quick .primary { width:100%; margin-top:24rpx; padding:0 10rpx; }
+.convert-link { margin:46rpx auto 0; }

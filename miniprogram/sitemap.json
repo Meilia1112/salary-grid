@@ -1,0 +1,4 @@
+{
+  "desc": "薪格页面索引规则",
+  "rules": [{ "action": "allow", "page": "*" }]
+}

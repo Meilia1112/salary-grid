@@ -1,0 +1,31 @@
+{
+  "pages": [
+    "pages/today/today",
+    "pages/calendar/calendar",
+    "pages/ledger/ledger",
+    "pages/convert/convert",
+    "pages/profile/profile"
+  ],
+  "window": {
+    "navigationBarTitleText": "薪格",
+    "navigationBarBackgroundColor": "#fffefa",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#f3f7f6",
+    "backgroundTextStyle": "dark"
+  },
+  "tabBar": {
+    "color": "#5f6270",
+    "selectedColor": "#3155ff",
+    "backgroundColor": "#fffefa",
+    "borderStyle": "black",
+    "list": [
+      { "pagePath": "pages/today/today", "text": "今日" },
+      { "pagePath": "pages/calendar/calendar", "text": "月历" },
+      { "pagePath": "pages/ledger/ledger", "text": "账本" },
+      { "pagePath": "pages/convert/convert", "text": "换算" },
+      { "pagePath": "pages/profile/profile", "text": "我的" }
+    ]
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}
