@@ -1,20 +1,43 @@
-.converter { padding:28rpx; border-left:18rpx solid #3155ff; }
-.price { height:100rpx; border:0; border-bottom:5rpx solid #17151f; font-size:64rpx; font-weight:800; }
-.result { margin-top:28rpx; padding:28rpx; display:flex; flex-direction:column; gap:10rpx; border:5rpx solid #17151f; background:#ff4d5f; color:#fff; }
-.result text:nth-child(2) { font-size:47rpx; font-weight:800; }
+.convert-page .page-title { margin-bottom:28rpx; font-size:40rpx; line-height:1.35; }
+.convert-page .panel { box-shadow:6rpx 6rpx 0 #17151f; }
+.convert-page .section-head { display:grid; grid-template-columns:minmax(0,1fr) 152rpx; align-items:center; gap:20rpx; margin:36rpx 0 20rpx; }
+.convert-page .section-head>view { min-width:0; }
+.convert-page .section-title { font-size:32rpx; }
+/* Reset v2 button width and auto margins inside this page's layouts. */
+.convert-page button.primary { width:auto; min-width:0; margin:0; padding:0 24rpx; display:flex; align-items:center; justify-content:center; font-size:26rpx; line-height:1; }
+.convert-page button.section-action { width:152rpx; height:76rpx; padding:0; white-space:nowrap; }
+.converter { padding:24rpx; border-left:12rpx solid #3155ff; }
+.price { width:100%; min-width:0; height:88rpx; padding:0; border:0; border-bottom:4rpx solid #17151f; color:#17151f; font-size:56rpx; font-weight:700; }
+.result { margin-top:22rpx; padding:22rpx; display:flex; flex-direction:column; gap:8rpx; border:4rpx solid #17151f; background:#ff4d5f; color:#fff; }
+.result text { display:block; overflow-wrap:anywhere; }
+.result text:nth-child(2) { font-size:40rpx; font-weight:700; line-height:1.35; }
 .goal-list { display:flex; flex-direction:column; gap:24rpx; }
-.goal { min-height:360rpx; padding:30rpx; border-left:18rpx solid #3155ff; }
-.goal-name { display:block; font-size:34rpx; font-weight:800; }
-.goal-progress-head { margin:44rpx 0 12rpx; display:flex; justify-content:space-between; gap:18rpx; color:#5f6270; font-size:19rpx; }
-.remaining { display:block; margin-top:30rpx; font-size:38rpx; font-weight:800; }
-.goal-date { display:block; margin-top:8rpx; color:#c92643; font-size:21rpx; }
-.goal-time { display:block; margin-top:26rpx; padding-top:18rpx; border-top:2rpx solid #dfe4e2; color:#5f6270; font-size:20rpx; }
-.expense-columns { margin-top:22rpx; display:flex; flex-direction:column; gap:22rpx; }
-.expense-section { padding:26rpx; box-shadow:none; }
-.expense-head,.expense { display:flex; justify-content:space-between; align-items:center; gap:20rpx; }
-.expense-head { padding-bottom:20rpx; border-bottom:3rpx solid #17151f; font-weight:800; }
-.expense-head view { display:flex; flex-direction:column; gap:5rpx; }
-.expense { min-height:90rpx; border-bottom:2rpx solid #dfe4e2; }
-.expense>view { display:flex; flex-direction:column; gap:5rpx; }
-.expense>text { font-weight:800; }
-.expense-empty { padding:50rpx 0; color:#5f6270; text-align:center; font-size:22rpx; }
+.goal { min-width:0; padding:24rpx; border-left:12rpx solid #3155ff; }
+.goal-name { display:block; font-size:32rpx; font-weight:700; overflow-wrap:anywhere; }
+.goal>.muted { display:block; margin-top:4rpx; font-size:24rpx; }
+.goal-progress-head { margin:24rpx 0 12rpx; display:flex; flex-wrap:wrap; justify-content:space-between; gap:6rpx 18rpx; color:#5f6270; font-size:22rpx; }
+.goal-progress-head text { min-width:0; max-width:100%; overflow-wrap:anywhere; }
+.remaining { display:block; margin-top:22rpx; font-size:34rpx; font-weight:700; line-height:1.4; }
+.goal-date { display:block; margin-top:8rpx; color:#c92643; font-size:23rpx; line-height:1.5; }
+.goal-time { display:block; margin-top:20rpx; padding-top:16rpx; border-top:2rpx solid #dfe4e2; color:#5f6270; font-size:22rpx; line-height:1.5; }
+.expense-summary { grid-template-columns:repeat(2,minmax(0,1fr)); box-shadow:6rpx 6rpx 0 #17151f; }
+.expense-summary .summary-item { padding:20rpx 22rpx; }
+.expense-summary .summary-label { margin-bottom:6rpx; font-size:22rpx; }
+.expense-summary .summary-value { font-size:32rpx; font-weight:700; font-variant-numeric:tabular-nums; }
+.expense-summary .net-summary { grid-column:1 / -1; display:flex; align-items:center; justify-content:space-between; gap:16rpx; border-left:0; border-top:3rpx solid #17151f; }
+.net-summary .summary-label { flex:none; margin-bottom:0; color:#17151f; }
+.net-summary .summary-value { min-width:0; text-align:right; }
+.expense-columns { margin-top:26rpx; display:flex; flex-direction:column; gap:22rpx; }
+.convert-page .expense-section { min-width:0; padding:24rpx; box-shadow:none; }
+.expense-head { display:grid; grid-template-columns:minmax(0,1fr) 72rpx; align-items:center; gap:20rpx; padding-bottom:18rpx; border-bottom:3rpx solid #17151f; font-weight:700; }
+.expense-head>view { min-width:0; display:flex; flex-direction:column; gap:5rpx; }
+.convert-page .expense-head button.icon-button { width:72rpx; height:72rpx; min-width:0; min-height:72rpx; margin:0; padding:0; display:flex; align-items:center; justify-content:center; font-size:32rpx; line-height:1; }
+.expense { min-width:0; min-height:94rpx; padding:16rpx 0; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,45%); align-items:center; gap:16rpx; border-bottom:2rpx solid #dfe4e2; }
+.expense:last-child { border-bottom:0; padding-bottom:0; }
+.expense>view { min-width:0; display:flex; flex-direction:column; gap:5rpx; overflow-wrap:anywhere; }
+.expense>text { min-width:0; text-align:right; font-size:28rpx; font-weight:700; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+.expense-empty { padding:32rpx 0 10rpx; color:#5f6270; text-align:center; font-size:24rpx; }
+/* Page styles also cover its goal and expense forms. */
+.sheet .sheet-head button.icon-button { width:68rpx; height:68rpx; min-width:68rpx; margin:0 0 0 24rpx; padding:0; display:flex; align-items:center; justify-content:center; line-height:1; }
+.sheet .form-actions { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:16rpx; }
+.sheet .form-actions button { width:100%; min-width:0; margin:0; padding:0 12rpx; display:flex; align-items:center; justify-content:center; white-space:nowrap; }
