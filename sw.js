@@ -1,5 +1,5 @@
-const CACHE = "salary-grid-v10";
-const ASSETS = ["/", "/index.html", "/src/styles.css", "/src/app.js", "/src/calculations.js", "/src/holiday-calendar.js", "/manifest.webmanifest", "/assets/app-icon.svg"];
+const CACHE = "salary-grid-v11";
+const ASSETS = ["/", "/index.html", "/src/styles.css", "/src/app.js", "/src/calculations.js", "/src/holiday-calendar.js", "/src/ledger.js", "/src/attachment-store.js", "/manifest.webmanifest", "/assets/app-icon.svg"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS)));

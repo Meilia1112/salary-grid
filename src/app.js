@@ -13,6 +13,8 @@ import {
   validateConfig
 } from "./calculations.js";
 import { getHolidayInfo, getScheduleMeta } from "./holiday-calendar.js";
+import { DEFAULT_CATEGORIES, LEDGER_COLORS, getBookSummary, getLedgerSummary, groupTransactionsByDate } from "./ledger.js";
+import { clearAttachments, deleteAttachment, getAttachment, saveAttachment } from "./attachment-store.js";
 
 const STORAGE_KEY = "salary-grid-state-v1";
 const defaultItemCreatedAt = Date.now();
@@ -28,6 +30,9 @@ const initialState = {
   config: { ...DEFAULT_CONFIG },
   items: DEFAULT_ITEMS,
   expenses: [],
+  books: [],
+  transactions: [],
+  customCategories: { expense: [], income: [] },
   breakSessions: [],
   activeBreakStartedAt: null,
   privacyMode: false,
@@ -55,6 +60,12 @@ function loadState() {
         ...item,
         dailyMode: item.frequency === "daily" && item.dailyMode === "calendar-day" ? "calendar-day" : "workday"
       })) : [],
+      books: Array.isArray(saved.books) ? saved.books : [],
+      transactions: Array.isArray(saved.transactions) ? saved.transactions : [],
+      customCategories: {
+        expense: Array.isArray(saved.customCategories?.expense) ? saved.customCategories.expense : [],
+        income: Array.isArray(saved.customCategories?.income) ? saved.customCategories.income : []
+      },
       breakSessions: Array.isArray(saved.breakSessions) ? saved.breakSessions : []
     };
   } catch {
@@ -69,6 +80,14 @@ let activeView = "today";
 let toastTimer;
 let editingItemId = null;
 let editingExpenseId = null;
+let activeBookId = null;
+let editingBookId = null;
+let editingTransactionId = null;
+let pendingAttachmentIds = [];
+let originalAttachmentIds = [];
+let newAttachmentIds = new Set();
+let transactionSaved = false;
+let attachmentUrls = [];
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
@@ -171,14 +190,291 @@ function setView(view) {
     today: "今天这班，走到这里",
     calendar: "回看每一个工作日",
     convert: "衡量时间，也安排生活目标",
+    ledger: "记录真实发生的每一笔",
     profile: "管理你的计薪方式"
   };
   $("#pageTitle").textContent = titles[view];
   if (view === "calendar") renderCalendar();
   if (view === "convert") renderItems();
   if (view === "convert") renderExpenses();
+  if (view === "ledger") renderLedger();
   if (view === "profile") renderSettingsSummary();
   window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function getCategories(type) {
+  return [...DEFAULT_CATEGORIES[type], ...state.customCategories[type]];
+}
+
+function renderLedger() {
+  if (activeBookId && !state.books.some((book) => book.id === activeBookId)) activeBookId = null;
+  $("#ledgerHome").hidden = Boolean(activeBookId);
+  $("#bookDetail").hidden = !activeBookId;
+  if (activeBookId) return renderBookDetail();
+
+  const summary = getLedgerSummary(state.books, state.transactions);
+  $("#ledgerTotalIncome").textContent = money(summary.income);
+  $("#ledgerTotalExpense").textContent = money(summary.expense);
+  $("#ledgerTotalBalance").textContent = money(summary.balance);
+  $("#ledgerCount").textContent = `${state.books.length} 本账本`;
+  $("#bookGrid").innerHTML = state.books.length ? state.books.map((book) => {
+    const bookSummary = getBookSummary(book, state.transactions);
+    return `<button class="book-card" data-book-id="${book.id}" style="--book-color:${book.color || LEDGER_COLORS[0]}">
+      <span class="book-card-mark">${escapeHtml(book.name.slice(0, 1))}</span>
+      <span class="book-card-copy"><strong>${escapeHtml(book.name)}</strong><small>${escapeHtml(book.purpose)}</small></span>
+      <span class="book-card-totals"><span>收入 ${money(bookSummary.income)}</span><span>支出 ${money(bookSummary.expense)}</span></span>
+      <span class="book-card-balance">结余 <strong>${money(bookSummary.balance)}</strong></span>
+    </button>`;
+  }).join("") : `<div class="ledger-empty"><span class="empty-ledger-mark">＋</span><strong>建立你的第一本账</strong><p>可以按日常生活、旅行、家庭或任何用途分别记录。</p><button id="emptyAddBookBtn" class="primary-button compact">新建账本</button></div>`;
+  $$(".book-card").forEach((button) => button.addEventListener("click", () => openBook(button.dataset.bookId)));
+  $("#emptyAddBookBtn")?.addEventListener("click", () => openBookDialog());
+}
+
+function openBook(bookId) {
+  activeBookId = bookId;
+  renderLedger();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function renderBookDetail() {
+  const book = state.books.find((item) => item.id === activeBookId);
+  if (!book) return;
+  const summary = getBookSummary(book, state.transactions);
+  $("#bookDetailMark").textContent = book.name.slice(0, 1);
+  $("#bookDetailMark").style.background = book.color || LEDGER_COLORS[0];
+  $("#bookDetailPurpose").textContent = book.purpose;
+  $("#bookDetailName").textContent = book.name;
+  $("#bookIncome").textContent = money(summary.income);
+  $("#bookExpense").textContent = money(summary.expense);
+  $("#bookBalance").textContent = money(summary.balance);
+  const transactions = state.transactions.filter((item) => item.bookId === book.id);
+  const groups = groupTransactionsByDate(transactions);
+  $("#transactionList").innerHTML = groups.length ? groups.map((group) => `
+    <section class="transaction-day">
+      <div class="transaction-day-head"><strong>${formatLedgerDate(group.date)}</strong><span>收入 ${money(group.income)} · 支出 ${money(group.expense)}</span></div>
+      ${group.items.map((item) => `<button class="transaction-row" data-transaction-id="${item.id}">
+        <span class="transaction-category">${escapeHtml(item.category.slice(0, 1))}</span>
+        <span class="transaction-copy"><strong>${escapeHtml(item.category)}</strong><small>${escapeHtml(item.note || formatLedgerTime(item.occurredAt))}</small></span>
+        ${item.attachmentIds?.length ? `<span class="transaction-attachment" title="有 ${item.attachmentIds.length} 张图片">▧ ${item.attachmentIds.length}</span>` : ""}
+        <strong class="transaction-amount ${item.type}">${item.type === "expense" ? "−" : "+"}${money(item.amount)}</strong>
+      </button>`).join("")}
+    </section>`).join("") : `<div class="transaction-empty"><strong>这本账还没有流水</strong><p>从一笔真实发生的收入或支出开始。</p><button class="primary-button compact" data-add-transaction>＋ 记一笔</button></div>`;
+  $$(".transaction-row").forEach((button) => button.addEventListener("click", () => openTransactionDialog(button.dataset.transactionId)));
+  $("[data-add-transaction]")?.addEventListener("click", () => openTransactionDialog());
+}
+
+function formatLedgerDate(dateString) {
+  const [year, month, day] = dateString.split("-").map(Number);
+  return new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric", weekday: "short" }).format(new Date(year, month - 1, day));
+}
+
+function formatLedgerTime(dateString) {
+  return new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(dateString));
+}
+
+function localDateTimeValue(date = new Date()) {
+  const offset = date.getTimezoneOffset() * 60000;
+  return new Date(date.getTime() - offset).toISOString().slice(0, 16);
+}
+
+function openBookDialog(id = null) {
+  editingBookId = id;
+  const book = state.books.find((item) => item.id === id);
+  const form = $("#bookForm");
+  form.reset();
+  $("#bookDialogTitle").textContent = book ? "编辑账本" : "新建账本";
+  $("#saveBookBtn").textContent = book ? "保存修改" : "保存账本";
+  $("#deleteBookBtn").hidden = !book;
+  $("#bookError").textContent = "";
+  $("#bookColorOptions").innerHTML = LEDGER_COLORS.map((color, index) => `<label title="标记色 ${index + 1}"><input type="radio" name="color" value="${color}" ${color === (book?.color || LEDGER_COLORS[0]) ? "checked" : ""} /><span style="background:${color}"></span></label>`).join("");
+  if (book) {
+    form.elements.name.value = book.name;
+    form.elements.purpose.value = book.purpose;
+    form.elements.initialBalance.value = book.initialBalance;
+    form.elements.includeInTotals.checked = book.includeInTotals !== false;
+  }
+  $("#bookDialog").showModal();
+}
+
+function saveBook(event) {
+  event.preventDefault();
+  if (event.submitter?.value === "cancel") return $("#bookDialog").close();
+  const data = Object.fromEntries(new FormData(event.currentTarget));
+  const existing = state.books.find((book) => book.id === editingBookId);
+  const book = {
+    id: existing?.id || `book-${Date.now()}`,
+    name: data.name.trim(),
+    purpose: data.purpose.trim(),
+    initialBalance: Number(data.initialBalance),
+    color: data.color || LEDGER_COLORS[0],
+    includeInTotals: data.includeInTotals === "on",
+    createdAt: existing?.createdAt || Date.now()
+  };
+  if (!book.name || !book.purpose || !Number.isFinite(book.initialBalance)) {
+    $("#bookError").textContent = "请完整填写账本名称、用途和初始余额。";
+    return;
+  }
+  if (existing) state.books = state.books.map((item) => item.id === existing.id ? book : item);
+  else state.books.push(book);
+  activeBookId = book.id;
+  editingBookId = null;
+  saveState();
+  $("#bookDialog").close();
+  renderLedger();
+  notify(existing ? "账本已更新" : "账本已创建");
+}
+
+async function deleteBook() {
+  const book = state.books.find((item) => item.id === editingBookId);
+  if (!book || !confirm(`确定删除“${book.name}”及其中全部流水吗？此操作无法撤销。`)) return;
+  const removed = state.transactions.filter((item) => item.bookId === book.id);
+  await Promise.all(removed.flatMap((item) => item.attachmentIds || []).map((id) => deleteAttachment(id).catch(() => {})));
+  state.books = state.books.filter((item) => item.id !== book.id);
+  state.transactions = state.transactions.filter((item) => item.bookId !== book.id);
+  activeBookId = null;
+  editingBookId = null;
+  saveState();
+  $("#bookDialog").close();
+  renderLedger();
+  notify("账本及流水已删除");
+}
+
+function updateCategoryOptions() {
+  const type = $("#transactionForm").elements.type.value;
+  const current = $("#transactionCategory").value;
+  $("#transactionCategory").innerHTML = `${getCategories(type).map((category) => `<option value="${escapeHtml(category)}">${escapeHtml(category)}</option>`).join("")}<option value="__custom__">＋ 自定义分类</option>`;
+  if (getCategories(type).includes(current)) $("#transactionCategory").value = current;
+  toggleCustomCategoryField();
+}
+
+function toggleCustomCategoryField() {
+  const custom = $("#transactionCategory").value === "__custom__";
+  $("#customCategoryField").hidden = !custom;
+  $("#transactionForm").elements.customCategory.required = custom;
+}
+
+async function openTransactionDialog(id = null) {
+  editingTransactionId = id;
+  const transaction = state.transactions.find((item) => item.id === id);
+  const form = $("#transactionForm");
+  form.reset();
+  transactionSaved = false;
+  newAttachmentIds = new Set();
+  originalAttachmentIds = [...(transaction?.attachmentIds || [])];
+  pendingAttachmentIds = [...originalAttachmentIds];
+  $("#transactionDialogTitle").textContent = transaction ? "编辑流水" : "记一笔";
+  $("#saveTransactionBtn").textContent = transaction ? "保存修改" : "保存记录";
+  $("#deleteTransactionBtn").hidden = !transaction;
+  $("#transactionError").textContent = "";
+  form.elements.occurredAt.value = transaction?.occurredAt || localDateTimeValue();
+  if (transaction) {
+    form.elements.type.value = transaction.type;
+    form.elements.amount.value = transaction.amount;
+    form.elements.note.value = transaction.note || "";
+  }
+  updateCategoryOptions();
+  if (transaction) form.elements.category.value = transaction.category;
+  toggleCustomCategoryField();
+  await renderAttachmentPreviews();
+  $("#transactionDialog").showModal();
+}
+
+async function renderAttachmentPreviews() {
+  attachmentUrls.forEach((url) => URL.revokeObjectURL(url));
+  attachmentUrls = [];
+  const records = await Promise.all(pendingAttachmentIds.map((id) => getAttachment(id).catch(() => null)));
+  $("#imagePreviewList").innerHTML = records.map((record, index) => {
+    if (!record) return "";
+    const url = URL.createObjectURL(record.blob);
+    attachmentUrls.push(url);
+    return `<div class="image-preview"><img src="${url}" alt="附件 ${index + 1}" /><button type="button" data-remove-image="${record.id}" aria-label="移除图片">×</button></div>`;
+  }).join("");
+  $$("[data-remove-image]").forEach((button) => button.addEventListener("click", () => removePendingAttachment(button.dataset.removeImage)));
+}
+
+async function addTransactionImages(event) {
+  const files = [...event.target.files];
+  const available = Math.max(0, 3 - pendingAttachmentIds.length);
+  if (files.length > available) notify(`最多添加 3 张图片，本次只处理 ${available} 张`);
+  for (const file of files.slice(0, available)) {
+    try {
+      const id = await saveAttachment(file);
+      pendingAttachmentIds.push(id);
+      newAttachmentIds.add(id);
+    } catch (error) {
+      notify(error.message || "图片添加失败");
+    }
+  }
+  event.target.value = "";
+  await renderAttachmentPreviews();
+}
+
+async function removePendingAttachment(id) {
+  pendingAttachmentIds = pendingAttachmentIds.filter((item) => item !== id);
+  if (newAttachmentIds.has(id)) {
+    await deleteAttachment(id).catch(() => {});
+    newAttachmentIds.delete(id);
+  }
+  await renderAttachmentPreviews();
+}
+
+async function cleanupStagedImages() {
+  if (transactionSaved) return;
+  await Promise.all([...newAttachmentIds].map((id) => deleteAttachment(id).catch(() => {})));
+  newAttachmentIds.clear();
+}
+
+async function saveTransaction(event) {
+  event.preventDefault();
+  if (event.submitter?.value === "cancel") {
+    await cleanupStagedImages();
+    return $("#transactionDialog").close();
+  }
+  const data = Object.fromEntries(new FormData(event.currentTarget));
+  const existing = state.transactions.find((item) => item.id === editingTransactionId);
+  const category = data.category === "__custom__" ? data.customCategory.trim() : data.category;
+  const transaction = {
+    id: existing?.id || `transaction-${Date.now()}`,
+    bookId: activeBookId,
+    type: data.type === "income" ? "income" : "expense",
+    amount: Number(data.amount),
+    category,
+    occurredAt: data.occurredAt,
+    note: data.note.trim(),
+    attachmentIds: [...pendingAttachmentIds],
+    createdAt: existing?.createdAt || Date.now()
+  };
+  if (!transaction.bookId || !transaction.category || !transaction.occurredAt || !(transaction.amount > 0)) {
+    $("#transactionError").textContent = "请填写有效金额、分类和发生时间。";
+    return;
+  }
+  if (data.category === "__custom__" && !state.customCategories[transaction.type].includes(category)) {
+    state.customCategories[transaction.type].push(category);
+  }
+  if (existing) state.transactions = state.transactions.map((item) => item.id === existing.id ? transaction : item);
+  else state.transactions.push(transaction);
+  const removedIds = originalAttachmentIds.filter((id) => !pendingAttachmentIds.includes(id));
+  await Promise.all(removedIds.map((id) => deleteAttachment(id).catch(() => {})));
+  transactionSaved = true;
+  newAttachmentIds.clear();
+  editingTransactionId = null;
+  saveState();
+  $("#transactionDialog").close();
+  renderLedger();
+  notify(existing ? "流水已更新" : "流水已记录");
+}
+
+async function deleteTransaction() {
+  const transaction = state.transactions.find((item) => item.id === editingTransactionId);
+  if (!transaction || !confirm("确定删除这笔流水吗？")) return;
+  await Promise.all((transaction.attachmentIds || []).map((id) => deleteAttachment(id).catch(() => {})));
+  state.transactions = state.transactions.filter((item) => item.id !== transaction.id);
+  transactionSaved = true;
+  editingTransactionId = null;
+  saveState();
+  $("#transactionDialog").close();
+  renderLedger();
+  notify("流水已删除");
 }
 
 function dayDescriptor(date, now, rates) {
@@ -469,6 +765,7 @@ function togglePrivacy() {
   renderCalendar();
   renderItems();
   renderExpenses();
+  renderLedger();
   renderSettingsSummary();
   notify(state.privacyMode ? "金额已隐藏" : "金额已显示");
 }
@@ -509,16 +806,31 @@ function init() {
     document.title = "薪格 · 时间账本";
   }
 
-  $$("[data-view]").forEach((button) => button.addEventListener("click", () => setView(button.dataset.view)));
+  $$("[data-view]").forEach((button) => button.addEventListener("click", () => {
+    if (button.dataset.view === "ledger") activeBookId = null;
+    setView(button.dataset.view);
+  }));
   $$("[data-view-link]").forEach((button) => button.addEventListener("click", () => setView(button.dataset.viewLink)));
   $("#settingsBtn").addEventListener("click", openSettings);
   $("#editSettingsBtn").addEventListener("click", openSettings);
   $("#settingsForm").addEventListener("submit", saveSettings);
   $("#itemForm").addEventListener("submit", saveItem);
   $("#expenseForm").addEventListener("submit", saveExpense);
+  $("#bookForm").addEventListener("submit", saveBook);
+  $("#transactionForm").addEventListener("submit", saveTransaction);
+  $$("#transactionForm [name=type]").forEach((input) => input.addEventListener("change", updateCategoryOptions));
+  $("#transactionCategory").addEventListener("change", toggleCustomCategoryField);
+  $("#transactionImages").addEventListener("change", addTransactionImages);
+  $("#transactionDialog").addEventListener("close", cleanupStagedImages);
   $("#expenseForm [name=frequency]").addEventListener("change", toggleDailyModeField);
   $("#addItemBtn").addEventListener("click", () => openItemDialog());
   $("#addExpenseBtn").addEventListener("click", () => openExpenseDialog());
+  $("#addBookBtn").addEventListener("click", () => openBookDialog());
+  $("#backToBooksBtn").addEventListener("click", () => { activeBookId = null; renderLedger(); });
+  $("#editBookBtn").addEventListener("click", () => openBookDialog(activeBookId));
+  $("#addTransactionBtn").addEventListener("click", () => openTransactionDialog());
+  $("#deleteBookBtn").addEventListener("click", deleteBook);
+  $("#deleteTransactionBtn").addEventListener("click", deleteTransaction);
   $$("[data-expense-type]").forEach((button) => button.addEventListener("click", () => openExpenseDialog(null, button.dataset.expenseType)));
   $("#quickPrice").addEventListener("input", () => updateConverter());
   $("#breakBtn").addEventListener("click", togglePaidBreak);
@@ -530,13 +842,16 @@ function init() {
   $("#prevMonth").addEventListener("click", () => { calendarCursor.setMonth(calendarCursor.getMonth() - 1); renderCalendar(); });
   $("#nextMonth").addEventListener("click", () => { calendarCursor.setMonth(calendarCursor.getMonth() + 1); renderCalendar(); });
   $("#currentMonth").addEventListener("click", () => { calendarCursor = new Date(); calendarCursor.setDate(1); renderCalendar(); });
-  $("#clearDataBtn").addEventListener("click", () => {
-    if (!confirm("确定清除全部本地设置、想买项目、消费清单和离席记录吗？此操作无法撤销。")) return;
+  $("#clearDataBtn").addEventListener("click", async () => {
+    if (!confirm("确定清除全部本地设置、账本流水、想买项目、消费清单和离席记录吗？此操作无法撤销。")) return;
     localStorage.removeItem(STORAGE_KEY);
+    await clearAttachments().catch(() => {});
     state = structuredClone(initialState);
+    activeBookId = null;
     saveState();
     renderItems();
     renderExpenses();
+    renderLedger();
     renderSettingsSummary();
     renderCalendar();
     updateLive();
@@ -556,6 +871,7 @@ function init() {
   $("#privacyBtn").classList.toggle("on", state.privacyMode);
   renderItems();
   renderExpenses();
+  renderLedger();
   renderSettingsSummary();
   renderCalendar();
   updateLive();

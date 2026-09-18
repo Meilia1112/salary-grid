@@ -19,6 +19,7 @@
         <nav class="nav-list">
           <button class="nav-item active" data-view="today"><span class="nav-icon">◷</span><span>今日</span></button>
           <button class="nav-item" data-view="calendar"><span class="nav-icon">▦</span><span>月历</span></button>
+          <button class="nav-item" data-view="ledger"><span class="nav-icon">▤</span><span>账本</span></button>
           <button class="nav-item" data-view="convert"><span class="nav-icon">⇄</span><span>换算</span></button>
           <button class="nav-item" data-view="profile"><span class="nav-icon">◎</span><span>我的</span></button>
         </nav>
@@ -172,6 +173,39 @@
           </div>
         </section>
 
+        <section id="ledgerView" class="view">
+          <div id="ledgerHome">
+            <div class="ledger-heading">
+              <div class="view-heading"><p class="section-index">实际收支</p><h2>把每一笔钱放进对的账本</h2><p>为日常、旅行或共同生活建立独立账本，计划支出与真实流水互不混淆。</p></div>
+              <button id="addBookBtn" class="primary-button compact">＋ 新建账本</button>
+            </div>
+            <div class="ledger-overview">
+              <div><span>累计收入</span><strong id="ledgerTotalIncome">¥0.00</strong></div>
+              <div><span>累计支出</span><strong id="ledgerTotalExpense">¥0.00</strong></div>
+              <div><span>当前结余</span><strong id="ledgerTotalBalance">¥0.00</strong></div>
+            </div>
+            <div class="section-heading ledger-list-heading"><div><p class="section-index">我的账本</p><h2>按用途分别记录</h2></div><span id="ledgerCount" class="quiet-label">0 本账本</span></div>
+            <div id="bookGrid" class="book-grid"></div>
+          </div>
+
+          <div id="bookDetail" hidden>
+            <div class="book-detail-toolbar">
+              <button id="backToBooksBtn" class="small-button">← 返回账本</button>
+              <div><button id="editBookBtn" class="small-button">编辑</button><button id="addTransactionBtn" class="primary-button compact">＋ 记一笔</button></div>
+            </div>
+            <div class="book-detail-head">
+              <span id="bookDetailMark" class="book-mark">日</span>
+              <div><p id="bookDetailPurpose" class="section-index"></p><h2 id="bookDetailName"></h2></div>
+            </div>
+            <div class="ledger-overview book-overview">
+              <div><span>收入</span><strong id="bookIncome">¥0.00</strong></div>
+              <div><span>支出</span><strong id="bookExpense">¥0.00</strong></div>
+              <div><span>结余</span><strong id="bookBalance">¥0.00</strong></div>
+            </div>
+            <div id="transactionList" class="transaction-list"></div>
+          </div>
+        </section>
+
         <section id="profileView" class="view">
           <div class="view-heading"><p class="section-index">个人设置</p><h2>管理你的时间账本</h2><p>所有数据默认保存在当前设备，不会上传服务器。</p></div>
           <div class="profile-grid">
@@ -193,6 +227,7 @@
       <nav class="mobile-nav" aria-label="移动端主导航">
         <button class="nav-item active" data-view="today"><span class="nav-icon">◷</span><span>今日</span></button>
         <button class="nav-item" data-view="calendar"><span class="nav-icon">▦</span><span>月历</span></button>
+        <button class="nav-item" data-view="ledger"><span class="nav-icon">▤</span><span>账本</span></button>
         <button class="nav-item" data-view="convert"><span class="nav-icon">⇄</span><span>换算</span></button>
         <button class="nav-item" data-view="profile"><span class="nav-icon">◎</span><span>我的</span></button>
       </nav>
@@ -251,6 +286,42 @@
           <label id="dailyModeField">每日消费发生在<select name="dailyMode"><option value="workday">仅法定工作日</option><option value="calendar-day">每个自然日</option></select></label>
         </div>
         <div class="dialog-actions"><button value="cancel" formnovalidate class="small-button">取消</button><button id="saveExpenseBtn" value="default" class="primary-button">保存消费</button></div>
+      </form>
+    </dialog>
+
+    <dialog id="bookDialog">
+      <form id="bookForm" method="dialog">
+        <div class="dialog-head"><div><p class="section-index">账本设置</p><h2 id="bookDialogTitle">新建账本</h2></div><button class="close-button" value="cancel" formnovalidate aria-label="关闭">×</button></div>
+        <div class="form-grid single">
+          <label>账本名称<input name="name" type="text" maxlength="12" placeholder="例如：日常生活" required /></label>
+          <label>专门记录什么<textarea name="purpose" maxlength="40" rows="2" placeholder="例如：记录每天真实发生的生活收支" required></textarea></label>
+          <label>初始余额（元）<input name="initialBalance" type="number" step="0.01" value="0" required /></label>
+          <fieldset class="color-field"><legend>账本标记色</legend><div id="bookColorOptions" class="color-options"></div></fieldset>
+          <label class="check-field"><input name="includeInTotals" type="checkbox" checked /><span>计入全部账本汇总</span></label>
+        </div>
+        <p id="bookError" class="form-error" role="alert"></p>
+        <div class="dialog-actions split-actions"><button id="deleteBookBtn" type="button" class="danger-button" hidden>删除账本</button><span></span><button value="cancel" formnovalidate class="small-button">取消</button><button id="saveBookBtn" value="default" class="primary-button">保存账本</button></div>
+      </form>
+    </dialog>
+
+    <dialog id="transactionDialog" class="transaction-dialog">
+      <form id="transactionForm" method="dialog">
+        <div class="dialog-head"><div><p class="section-index">账本流水</p><h2 id="transactionDialogTitle">记一笔</h2></div><button class="close-button" value="cancel" formnovalidate aria-label="关闭">×</button></div>
+        <div class="transaction-type" role="group" aria-label="收支类型">
+          <label><input type="radio" name="type" value="expense" checked /><span>支出</span></label>
+          <label><input type="radio" name="type" value="income" /><span>收入</span></label>
+        </div>
+        <label class="amount-field">金额（元）<span><b>¥</b><input name="amount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" required /></span></label>
+        <div class="form-grid transaction-fields">
+          <label>分类<select id="transactionCategory" name="category" required></select></label>
+          <label id="customCategoryField" hidden>自定义分类<input name="customCategory" type="text" maxlength="8" placeholder="例如：宠物" /></label>
+          <label>发生时间<input name="occurredAt" type="datetime-local" required /></label>
+          <label class="full-field">备注<textarea name="note" maxlength="100" rows="3" placeholder="写下这笔钱的用途或来源"></textarea></label>
+          <label class="full-field image-picker">图片凭证（最多 3 张）<input id="transactionImages" name="images" type="file" accept="image/*" multiple /><span class="image-picker-button">＋ 添加图片</span></label>
+          <div id="imagePreviewList" class="image-preview-list full-field"></div>
+        </div>
+        <p id="transactionError" class="form-error" role="alert"></p>
+        <div class="dialog-actions split-actions"><button id="deleteTransactionBtn" type="button" class="danger-button" hidden>删除流水</button><span></span><button value="cancel" formnovalidate class="small-button">取消</button><button id="saveTransactionBtn" value="default" class="primary-button">保存记录</button></div>
       </form>
     </dialog>
 
