@@ -1,0 +1,567 @@
+import {
+  DEFAULT_CONFIG,
+  formatClock,
+  formatWorkDuration,
+  getDayProgress,
+  getGoalProgress,
+  getMonthStats,
+  getNetIncomeSummary,
+  getRates,
+  isEmployedOn,
+  isJoinDate,
+  isWorkday,
+  validateConfig
+} from "./calculations.js";
+import { getHolidayInfo, getScheduleMeta } from "./holiday-calendar.js";
+
+const STORAGE_KEY = "salary-grid-state-v1";
+const defaultItemCreatedAt = Date.now();
+const DEFAULT_ITEMS = [
+  { id: "coffee", name: "一杯咖啡", price: 15, dailyContribution: 5, createdAt: defaultItemCreatedAt },
+  { id: "lunch", name: "一顿午饭", price: 35, dailyContribution: 10, createdAt: defaultItemCreatedAt },
+  { id: "movie", name: "一张电影票", price: 55, dailyContribution: 10, createdAt: defaultItemCreatedAt },
+  { id: "concert", name: "一场演出", price: 680, dailyContribution: 30, createdAt: defaultItemCreatedAt },
+  { id: "shoes", name: "一双球鞋", price: 899, dailyContribution: 40, createdAt: defaultItemCreatedAt }
+];
+
+const initialState = {
+  config: { ...DEFAULT_CONFIG },
+  items: DEFAULT_ITEMS,
+  expenses: [],
+  breakSessions: [],
+  activeBreakStartedAt: null,
+  privacyMode: false,
+  selectedEquivalentId: "coffee"
+};
+
+function loadState() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    if (!saved || typeof saved !== "object") return structuredClone(initialState);
+    const config = { ...DEFAULT_CONFIG, ...saved.config };
+    delete config.workDays;
+    const rawItems = Array.isArray(saved.items) ? saved.items : [...DEFAULT_ITEMS];
+    const items = rawItems.map((item) => ({
+      ...item,
+      dailyContribution: Number(item.dailyContribution) > 0 ? Number(item.dailyContribution) : Math.min(Number(item.price) || 1, 20),
+      createdAt: Number(item.createdAt) || Date.now()
+    }));
+    return {
+      ...structuredClone(initialState),
+      ...saved,
+      config,
+      items,
+      expenses: Array.isArray(saved.expenses) ? saved.expenses.map((item) => ({
+        ...item,
+        dailyMode: item.frequency === "daily" && item.dailyMode === "calendar-day" ? "calendar-day" : "workday"
+      })) : [],
+      breakSessions: Array.isArray(saved.breakSessions) ? saved.breakSessions : []
+    };
+  } catch {
+    return structuredClone(initialState);
+  }
+}
+
+let state = loadState();
+let calendarCursor = new Date();
+calendarCursor.setDate(1);
+let activeView = "today";
+let toastTimer;
+let editingItemId = null;
+let editingExpenseId = null;
+
+const $ = (selector) => document.querySelector(selector);
+const $$ = (selector) => [...document.querySelectorAll(selector)];
+const yuan = new Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY", minimumFractionDigits: 2 });
+const monthName = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "long" });
+const fullDate = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric", weekday: "long" });
+const goalDate = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "long", day: "numeric", weekday: "short" });
+
+function saveState() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function money(value, digits = 2) {
+  if (state.privacyMode) return "¥ ••••";
+  if (digits === 0) return `¥${Math.round(value).toLocaleString("zh-CN")}`;
+  return yuan.format(Number(value) || 0).replace("CN¥", "¥");
+}
+
+function notify(message) {
+  const toast = $("#toast");
+  toast.textContent = message;
+  toast.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove("show"), 2200);
+}
+
+function currentBreakData(now = Date.now()) {
+  const rates = getRates(state.config);
+  const sessions = state.breakSessions.filter((session) => {
+    const date = new Date(session.startedAt);
+    const current = new Date(now);
+    return date.getFullYear() === current.getFullYear() && date.getMonth() === current.getMonth();
+  });
+  let seconds = sessions.reduce((sum, session) => sum + session.durationSeconds, 0);
+  let earned = sessions.reduce((sum, session) => sum + session.earned, 0);
+  if (state.activeBreakStartedAt) {
+    const activeSeconds = Math.max(0, (now - state.activeBreakStartedAt) / 1000);
+    seconds += activeSeconds;
+    earned += activeSeconds * rates.perSecond;
+  }
+  return { count: sessions.length + (state.activeBreakStartedAt ? 1 : 0), seconds, earned };
+}
+
+function updateLive(now = new Date()) {
+  const rates = getRates(state.config);
+  const day = getDayProgress(now, state.config);
+  const month = getMonthStats(now, state.config, now);
+  const breakData = currentBreakData(now.getTime());
+  const net = getNetIncomeSummary(state.expenses, state.config, now);
+  const selected = state.items.find((item) => item.id === state.selectedEquivalentId) || state.items[0] || null;
+  const statusClass = day.status === "working" ? "" : day.status === "done" ? "done" : "paused";
+
+  $("#dateEyebrow").textContent = fullDate.format(now).toUpperCase();
+  $("#workStatus").className = `status-label ${statusClass}`;
+  $("#workStatus").innerHTML = `<i></i> ${day.label}`;
+  $("#shiftLabel").textContent = `${state.config.startTime}—${state.config.endTime}`;
+  $("#countdownLabel").textContent = day.status === "done" ? "今天的工作已完成" : day.status === "rest" ? "今天是休息日" : day.status === "before" ? "距离今天上班" : "距离今天下班";
+  const nowSeconds = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+  const startParts = state.config.startTime.split(":").map(Number);
+  const startSeconds = startParts[0] * 3600 + startParts[1] * 60;
+  $("#countdown").textContent = day.status === "before" ? formatClock(startSeconds - nowSeconds) : formatClock(day.remainingSeconds);
+  $("#progressLabel").textContent = `今日进度 ${Math.round(day.progress * 100)}%`;
+  $("#progressBar").style.width = `${day.progress * 100}%`;
+  $("#todayEarned").textContent = money(day.earned);
+  $("#hourlyRate").textContent = `${money(rates.hourly)} / 小时`;
+  $("#secondRate").textContent = `${state.privacyMode ? "¥ ••••" : `¥${rates.perSecond.toFixed(4)}`} / 秒`;
+  $("#equivalentValue").textContent = selected ? `${Math.floor(day.earned / selected.price)} ${selected.name.replace(/^一/, "")}` : "暂无项目";
+  $("#equivalentPrice").textContent = selected ? `每份按 ${money(selected.price)} 计算` : "前往换算页添加一个项目";
+  $("#breakDisplay").textContent = state.activeBreakStartedAt ? formatClock((now.getTime() - state.activeBreakStartedAt) / 1000) : `本月 ${breakData.count} 次`;
+  $("#breakSummary").textContent = `累计 ${formatClock(breakData.seconds).slice(0, 5)} · ${money(breakData.earned)}`;
+  $("#monthEarned").textContent = money(month.actual, 0);
+  $("#completedDays").textContent = `${Math.floor(month.completedEquivalent)} 天`;
+  $("#paydayValue").textContent = `每月 ${state.config.payday} 日`;
+  $("#dailyRate").textContent = money(rates.daily);
+  $("#profileHourly").textContent = money(rates.hourly);
+  $("#profileBreakEarned").textContent = money(breakData.earned);
+  $("#profileBreakTime").textContent = `累计 ${Math.round(breakData.seconds / 60)} 分钟`;
+  $("#dailyNetIncome").textContent = `${money(net.dailyNet)} / 工作日`;
+  $("#dailyDeductions").textContent = `每日分摊支出 ${money(net.deductionsPerWorkday)}`;
+  $("#currentNetIncome").textContent = `当前累计纯收入 ${money(net.earnedNetToday)}`;
+  $("#monthlyNetIncome").textContent = money(net.monthlyNet);
+  $("#dailyExpenseTotal").textContent = money(net.dailyExpenses);
+  $("#monthlyExpenseTotal").textContent = money(net.monthlyExpenses);
+  $("#expenseDailyNet").textContent = money(net.dailyNet);
+  $("#miniStatus").textContent = day.label;
+  $("#miniEarned").textContent = money(day.earned);
+  $("#miniCountdown").textContent = formatClock(day.remainingSeconds);
+  $("#miniProgressText").textContent = `${Math.round(day.progress * 100)}%`;
+  $("#miniProgressBar").style.width = `${day.progress * 100}%`;
+
+  if (activeView === "convert") updateConverter(day.earned, rates);
+  if (activeView === "calendar" && now.getSeconds() === 0) renderCalendar(now);
+}
+
+function setView(view) {
+  activeView = view;
+  $$(".view").forEach((element) => element.classList.toggle("active", element.id === `${view}View`));
+  $$(".nav-item[data-view]").forEach((button) => button.classList.toggle("active", button.dataset.view === view));
+  const titles = {
+    today: "今天这班，走到这里",
+    calendar: "回看每一个工作日",
+    convert: "衡量时间，也安排生活目标",
+    profile: "管理你的计薪方式"
+  };
+  $("#pageTitle").textContent = titles[view];
+  if (view === "calendar") renderCalendar();
+  if (view === "convert") renderItems();
+  if (view === "convert") renderExpenses();
+  if (view === "profile") renderSettingsSummary();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function dayDescriptor(date, now, rates) {
+  const sameDay = date.toDateString() === now.toDateString();
+  const joinDay = isJoinDate(date, state.config);
+  const holiday = getHolidayInfo(date);
+  const makeup = holiday?.type === "makeup-workday";
+  if (!isEmployedOn(date, state.config)) return { state: "未入职", value: "—", className: "not-employed", earned: 0 };
+  if (!isWorkday(date)) {
+    const stateLabel = joinDay ? "入职/假期" : holiday?.name || "休息日";
+    return { state: stateLabel, value: joinDay ? "入职" : "休", className: `${holiday ? "holiday" : "weekend"}${joinDay ? " join" : ""}`, earned: 0 };
+  }
+  if (sameDay) {
+    const progress = getDayProgress(now, state.config);
+    return { state: joinDay ? "入职日" : makeup ? "调休补班" : "今天", value: money(progress.earned, 0), className: `today${makeup ? " makeup" : ""}${joinDay ? " join" : ""}`, earned: progress.earned };
+  }
+  if (date < now) return { state: joinDay ? "入职日" : makeup ? "调休补班" : "已完成", value: money(rates.daily, 0), className: `complete${makeup ? " makeup" : ""}${joinDay ? " join" : ""}`, earned: rates.daily };
+  return { state: joinDay ? "入职日" : makeup ? "调休补班" : "待开始", value: joinDay ? "入职" : makeup ? money(rates.daily, 0) : "·", className: `future${makeup ? " makeup" : ""}${joinDay ? " join" : ""}`, earned: 0 };
+}
+
+function renderCalendar(now = new Date()) {
+  const year = calendarCursor.getFullYear();
+  const month = calendarCursor.getMonth();
+  const firstDayIndex = (new Date(year, month, 1).getDay() + 6) % 7;
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const rates = getRates(state.config, calendarCursor);
+  const stats = getMonthStats(calendarCursor, state.config, now);
+  const scheduleMeta = getScheduleMeta(year);
+  $("#calendarTitle").textContent = monthName.format(calendarCursor);
+  $("#calendarExpected").textContent = money(stats.expected, 0);
+  $("#calendarActual").textContent = money(stats.actual, 0);
+  $("#calendarProgress").textContent = `${Math.round(stats.progress * 100)}%`;
+  $("#calendarRuleText").textContent = scheduleMeta.supported
+    ? `${year} 年已按国务院法定节假日及调休补班安排计算。`
+    : `${year} 年尚未内置官方安排，暂按周一至周五计算。`;
+  $("#calendarRuleLink").hidden = !scheduleMeta.supported;
+  if (scheduleMeta.source) $("#calendarRuleLink").href = scheduleMeta.source;
+
+  const cells = [];
+  for (let index = 0; index < firstDayIndex; index += 1) cells.push('<div class="calendar-day empty" aria-hidden="true"></div>');
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    const date = new Date(year, month, day);
+    const descriptor = dayDescriptor(date, now, rates);
+    cells.push(`<button class="calendar-day ${descriptor.className}" data-date="${year}-${month + 1}-${day}" data-state="${descriptor.state}" data-earned="${descriptor.earned}"><span class="day-number">${String(day).padStart(2, "0")}</span><span class="day-value">${descriptor.value}</span><span class="day-state">${descriptor.state}</span></button>`);
+  }
+  $("#calendarGrid").innerHTML = cells.join("");
+  $$(".calendar-day[data-date]").forEach((button) => button.addEventListener("click", () => showDayDetail(button)));
+}
+
+function showDayDetail(button) {
+  $$(".calendar-day").forEach((cell) => cell.classList.remove("selected"));
+  button.classList.add("selected");
+  const [year, month, day] = button.dataset.date.split("-").map(Number);
+  const label = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric", weekday: "long" }).format(new Date(year, month - 1, day));
+  $("#dayDetail").textContent = `${label} · ${button.dataset.state} · 估算收入 ${money(Number(button.dataset.earned))}`;
+}
+
+function updateConverter(todayEarned = getDayProgress(new Date(), state.config).earned, rates = getRates(state.config)) {
+  const price = Math.max(0, Number($("#quickPrice").value) || 0);
+  $("#quickDuration").textContent = formatWorkDuration(price / rates.perSecond);
+  $("#quickExplanation").textContent = `按 ${money(rates.hourly)} / 小时计算`;
+  $$(".item-card").forEach((card) => {
+    const item = state.items.find((entry) => entry.id === card.dataset.id);
+    if (!item) return;
+    const goal = getGoalProgress(item, state.config, new Date());
+    card.querySelector(".item-time").textContent = `价格相当于 ${formatWorkDuration(item.price / rates.perSecond)} 工作时间`;
+    card.querySelector(".item-daily").textContent = `每天投入 ${money(item.dailyContribution)}`;
+    card.querySelector(".item-progress-value").textContent = `${money(goal.allocated)} / ${money(item.price)}`;
+    card.querySelector(".goal-progress-bar").style.width = `${goal.progress * 100}%`;
+    card.querySelector(".item-remaining").textContent = goal.remaining ? `还需 ${goal.remainingWorkdays} 个工作日` : "目标已达成";
+    card.querySelector(".item-goal-date").textContent = goal.remaining && goal.targetDate ? `预计 ${goalDate.format(goal.targetDate)} 可以买到` : "已经攒够，可以安排购买";
+  });
+}
+
+function renderItems() {
+  if (!state.items.length) {
+    $("#itemsGrid").innerHTML = '<div class="items-empty"><span>还没有想买目标</span><button id="emptyAddItemBtn" class="primary-button compact">＋ 添加目标</button></div>';
+    $("#emptyAddItemBtn").addEventListener("click", () => openItemDialog());
+    return;
+  }
+  $("#itemsGrid").innerHTML = state.items.map((item) => `
+    <article class="item-card" data-id="${item.id}">
+      <div class="item-actions"><button class="edit-item" title="编辑项目">编辑</button><button class="delete-item" title="删除项目" aria-label="删除项目">×</button></div>
+      <h3>${escapeHtml(item.name)}</h3>
+      <span class="item-price">目标 ${money(item.price)}</span>
+      <div class="item-progress-head"><span class="item-daily"></span><span class="item-progress-value"></span></div>
+      <div class="goal-progress-track"><div class="goal-progress-bar"></div></div>
+      <strong class="item-remaining"></strong>
+      <span class="item-goal-date"></span>
+      <span class="item-time"></span>
+    </article>`).join("");
+  $$(".delete-item").forEach((button) => button.addEventListener("click", () => deleteItem(button.closest(".item-card").dataset.id)));
+  $$(".edit-item").forEach((button) => button.addEventListener("click", () => openItemDialog(button.closest(".item-card").dataset.id)));
+  updateConverter();
+}
+
+function escapeHtml(value) {
+  const node = document.createElement("div");
+  node.textContent = value;
+  return node.innerHTML;
+}
+
+function deleteItem(id) {
+  state.items = state.items.filter((item) => item.id !== id);
+  if (state.selectedEquivalentId === id) state.selectedEquivalentId = state.items[0]?.id || null;
+  saveState();
+  renderItems();
+  notify("项目已删除");
+}
+
+function renderExpenses() {
+  const net = getNetIncomeSummary(state.expenses, state.config, new Date());
+  $("#dailyExpenseTotal").textContent = money(net.dailyExpenses);
+  $("#monthlyExpenseTotal").textContent = money(net.monthlyExpenses);
+  $("#expenseDailyNet").textContent = money(net.dailyNet);
+  for (const frequency of ["daily", "monthly"]) {
+    const list = state.expenses.filter((item) => item.frequency === frequency);
+    const container = frequency === "daily" ? $("#dailyExpenseList") : $("#monthlyExpenseList");
+    container.innerHTML = list.length ? list.map((item) => `
+      <div class="expense-row" data-id="${item.id}">
+        <span class="expense-row-name"><span>${escapeHtml(item.name)}</span>${frequency === "daily" ? `<small>${item.dailyMode === "calendar-day" ? "每一天" : "法定工作日"}</small>` : ""}</span>
+        <strong class="expense-row-amount">${money(item.amount)}</strong>
+        <span class="expense-row-actions"><button class="edit-expense" title="编辑消费">编辑</button><button class="delete-expense" title="删除消费" aria-label="删除消费">×</button></span>
+      </div>`).join("") : `<div class="expense-empty">还没有${frequency === "daily" ? "每日" : "每月"}消费</div>`;
+  }
+  $$(".edit-expense").forEach((button) => button.addEventListener("click", () => openExpenseDialog(button.closest(".expense-row").dataset.id)));
+  $$(".delete-expense").forEach((button) => button.addEventListener("click", () => deleteExpense(button.closest(".expense-row").dataset.id)));
+}
+
+function openExpenseDialog(id = null, frequency = "daily") {
+  editingExpenseId = id;
+  const expense = state.expenses.find((item) => item.id === id);
+  const form = $("#expenseForm");
+  form.reset();
+  $("#expenseDialogTitle").textContent = expense ? "编辑消费" : "记录消费";
+  $("#saveExpenseBtn").textContent = expense ? "保存修改" : "保存消费";
+  form.elements.frequency.value = expense?.frequency || frequency;
+  form.elements.dailyMode.value = expense?.dailyMode || "workday";
+  toggleDailyModeField();
+  if (expense) {
+    form.elements.name.value = expense.name;
+    form.elements.amount.value = expense.amount;
+  }
+  $("#expenseDialog").showModal();
+}
+
+function toggleDailyModeField() {
+  const daily = $("#expenseForm").elements.frequency.value === "daily";
+  $("#dailyModeField").hidden = !daily;
+}
+
+function saveExpense(event) {
+  event.preventDefault();
+  if (event.submitter?.value === "cancel") {
+    editingExpenseId = null;
+    return $("#expenseDialog").close();
+  }
+  const data = Object.fromEntries(new FormData(event.currentTarget));
+  const existing = state.expenses.find((item) => item.id === editingExpenseId);
+  const expense = {
+    id: existing?.id || `expense-${Date.now()}`,
+    name: data.name.trim(),
+    amount: Number(data.amount),
+    frequency: data.frequency,
+    dailyMode: data.frequency === "daily" && data.dailyMode === "calendar-day" ? "calendar-day" : "workday",
+    createdAt: existing?.createdAt || Date.now()
+  };
+  if (existing) state.expenses = state.expenses.map((item) => item.id === existing.id ? expense : item);
+  else state.expenses.push(expense);
+  editingExpenseId = null;
+  saveState();
+  $("#expenseDialog").close();
+  renderExpenses();
+  updateLive();
+  notify(existing ? "消费项目已更新" : "消费项目已添加");
+}
+
+function deleteExpense(id) {
+  state.expenses = state.expenses.filter((item) => item.id !== id);
+  saveState();
+  renderExpenses();
+  updateLive();
+  notify("消费项目已删除");
+}
+
+function openItemDialog(id = null) {
+  editingItemId = id;
+  const item = state.items.find((entry) => entry.id === id);
+  const form = $("#itemForm");
+  form.reset();
+  $("#itemDialogTitle").textContent = item ? "编辑想买项目" : "新增想买项目";
+  $("#saveItemBtn").textContent = item ? "保存修改" : "保存项目";
+  if (item) {
+    form.elements.name.value = item.name;
+    form.elements.price.value = item.price;
+    form.elements.dailyContribution.value = item.dailyContribution;
+  }
+  $("#itemDialog").showModal();
+}
+
+function renderSettingsSummary() {
+  const config = state.config;
+  const rates = getRates(config, new Date());
+  const entries = [
+    ["月薪", money(config.salary)], ["入职日期", config.joinDate], ["本月法定工作日", `${rates.workDays} 天（含调休）`], ["工作时间", `${config.startTime}—${config.endTime}`],
+    ["午休时间", `${config.breakStart}—${config.breakEnd}`], ["发薪日", `每月 ${config.payday} 日`], ["显示口径", config.displayBasis]
+  ];
+  $("#settingsSummary").innerHTML = entries.map(([term, value]) => `<div><dt>${term}</dt><dd>${escapeHtml(value)}</dd></div>`).join("");
+}
+
+function openSettings() {
+  const form = $("#settingsForm");
+  Object.entries(state.config).forEach(([key, value]) => { if (form.elements[key]) form.elements[key].value = value; });
+  $("#settingsError").textContent = "";
+  $("#settingsDialog").showModal();
+}
+
+function saveSettings(event) {
+  event.preventDefault();
+  if (event.submitter?.value === "cancel") return $("#settingsDialog").close();
+  const form = event.currentTarget;
+  const next = Object.fromEntries(new FormData(form));
+  next.salary = Number(next.salary);
+  next.payday = Number(next.payday);
+  const error = validateConfig(next);
+  if (error) return void ($("#settingsError").textContent = error);
+  state.config = next;
+  saveState();
+  $("#settingsDialog").close();
+  updateLive();
+  renderSettingsSummary();
+  renderCalendar();
+  renderItems();
+  renderExpenses();
+  notify("工作参数已更新");
+}
+
+function saveItem(event) {
+  event.preventDefault();
+  if (event.submitter?.value === "cancel") {
+    editingItemId = null;
+    return $("#itemDialog").close();
+  }
+  const data = Object.fromEntries(new FormData(event.currentTarget));
+  const existing = state.items.find((item) => item.id === editingItemId);
+  const item = {
+    id: existing?.id || `custom-${Date.now()}`,
+    name: data.name.trim(),
+    price: Number(data.price),
+    dailyContribution: Number(data.dailyContribution),
+    createdAt: existing?.createdAt || Date.now()
+  };
+  if (existing) state.items = state.items.map((entry) => entry.id === existing.id ? item : entry);
+  else state.items.push(item);
+  if (!state.selectedEquivalentId) state.selectedEquivalentId = item.id;
+  saveState();
+  editingItemId = null;
+  event.currentTarget.reset();
+  $("#itemDialog").close();
+  renderItems();
+  notify(existing ? "想买项目已更新" : "想买项目已添加");
+}
+
+function togglePaidBreak() {
+  if (!state.activeBreakStartedAt) {
+    state.activeBreakStartedAt = Date.now();
+    $("#breakBtn").textContent = "结束并结算";
+    $("#breakBtn").classList.add("running");
+    notify("工间计时已开始");
+  } else {
+    const endedAt = Date.now();
+    const durationSeconds = Math.max(1, Math.round((endedAt - state.activeBreakStartedAt) / 1000));
+    state.breakSessions.push({ id: `break-${endedAt}`, startedAt: state.activeBreakStartedAt, endedAt, durationSeconds, earned: durationSeconds * getRates(state.config).perSecond });
+    state.activeBreakStartedAt = null;
+    $("#breakBtn").textContent = "开始计时";
+    $("#breakBtn").classList.remove("running");
+    notify(`已结算 ${formatWorkDuration(durationSeconds)}`);
+  }
+  saveState();
+  updateLive();
+}
+
+function togglePrivacy() {
+  state.privacyMode = !state.privacyMode;
+  saveState();
+  $("#privacyBtn").classList.toggle("on", state.privacyMode);
+  updateLive();
+  renderCalendar();
+  renderItems();
+  renderExpenses();
+  renderSettingsSummary();
+  notify(state.privacyMode ? "金额已隐藏" : "金额已显示");
+}
+
+function renderBossCalendar() {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  const firstDayIndex = (new Date(year, month, 1).getDay() + 6) % 7;
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  $("#bossTitle").textContent = monthName.format(now);
+  const cells = [];
+  for (let i = 0; i < firstDayIndex; i += 1) cells.push('<div class="boss-day empty"></div>');
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    const today = day === now.getDate() ? " today" : "";
+    cells.push(`<div class="boss-day${today}">${String(day).padStart(2, "0")}</div>`);
+  }
+  $("#bossGrid").innerHTML = cells.join("");
+}
+
+function toggleBossMode(force) {
+  const entering = force ?? $("#bossScreen").hidden;
+  $("#bossScreen").hidden = !entering;
+  $("#app").hidden = entering;
+  if (entering) renderBossCalendar();
+}
+
+function openMini() {
+  const popup = window.open(`${location.origin}/?mini=1`, "salary-grid-mini", "popup=yes,width=420,height=260,resizable=yes");
+  if (!popup) notify("浏览器阻止了弹窗，请允许后重试");
+}
+
+function init() {
+  const miniMode = new URLSearchParams(location.search).get("mini") === "1";
+  if (miniMode) {
+    $("#app").hidden = true;
+    $("#miniScreen").hidden = false;
+    document.title = "薪格 · 时间账本";
+  }
+
+  $$("[data-view]").forEach((button) => button.addEventListener("click", () => setView(button.dataset.view)));
+  $$("[data-view-link]").forEach((button) => button.addEventListener("click", () => setView(button.dataset.viewLink)));
+  $("#settingsBtn").addEventListener("click", openSettings);
+  $("#editSettingsBtn").addEventListener("click", openSettings);
+  $("#settingsForm").addEventListener("submit", saveSettings);
+  $("#itemForm").addEventListener("submit", saveItem);
+  $("#expenseForm").addEventListener("submit", saveExpense);
+  $("#expenseForm [name=frequency]").addEventListener("change", toggleDailyModeField);
+  $("#addItemBtn").addEventListener("click", () => openItemDialog());
+  $("#addExpenseBtn").addEventListener("click", () => openExpenseDialog());
+  $$("[data-expense-type]").forEach((button) => button.addEventListener("click", () => openExpenseDialog(null, button.dataset.expenseType)));
+  $("#quickPrice").addEventListener("input", () => updateConverter());
+  $("#breakBtn").addEventListener("click", togglePaidBreak);
+  $("#privacyBtn").addEventListener("click", togglePrivacy);
+  $("#bossBtn").addEventListener("click", () => toggleBossMode(true));
+  $("#exitBossBtn").addEventListener("click", () => toggleBossMode(false));
+  $("#miniBtn").addEventListener("click", openMini);
+  $("#closeMiniBtn").addEventListener("click", () => { if (window.opener) window.close(); else location.href = "/"; });
+  $("#prevMonth").addEventListener("click", () => { calendarCursor.setMonth(calendarCursor.getMonth() - 1); renderCalendar(); });
+  $("#nextMonth").addEventListener("click", () => { calendarCursor.setMonth(calendarCursor.getMonth() + 1); renderCalendar(); });
+  $("#currentMonth").addEventListener("click", () => { calendarCursor = new Date(); calendarCursor.setDate(1); renderCalendar(); });
+  $("#clearDataBtn").addEventListener("click", () => {
+    if (!confirm("确定清除全部本地设置、想买项目、消费清单和离席记录吗？此操作无法撤销。")) return;
+    localStorage.removeItem(STORAGE_KEY);
+    state = structuredClone(initialState);
+    saveState();
+    renderItems();
+    renderExpenses();
+    renderSettingsSummary();
+    renderCalendar();
+    updateLive();
+    notify("本地数据已清除");
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "h") {
+      event.preventDefault();
+      toggleBossMode();
+    }
+  });
+
+  if (state.activeBreakStartedAt) {
+    $("#breakBtn").textContent = "结束并结算";
+    $("#breakBtn").classList.add("running");
+  }
+  $("#privacyBtn").classList.toggle("on", state.privacyMode);
+  renderItems();
+  renderExpenses();
+  renderSettingsSummary();
+  renderCalendar();
+  updateLive();
+  setInterval(() => updateLive(new Date()), 1000);
+
+  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("/sw.js").catch(() => {});
+}
+
+init();

@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#3155ff" />
+    <meta name="description" content="薪格：记录工作时间、收入进度与生活目标" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <title>薪格</title>
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <aside class="sidebar" aria-label="主导航">
+        <a class="brand" href="#today" aria-label="薪格首页">
+          <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <span><strong>薪格</strong><small>时间价值账本</small></span>
+        </a>
+        <nav class="nav-list">
+          <button class="nav-item active" data-view="today"><span class="nav-icon">◷</span><span>今日</span></button>
+          <button class="nav-item" data-view="calendar"><span class="nav-icon">▦</span><span>月历</span></button>
+          <button class="nav-item" data-view="convert"><span class="nav-icon">⇄</span><span>换算</span></button>
+          <button class="nav-item" data-view="profile"><span class="nav-icon">◎</span><span>我的</span></button>
+        </nav>
+        <div class="side-actions">
+          <button id="privacyBtn" class="icon-text-button" title="隐藏或显示工资金额"><span>◉</span><span>隐私模式</span></button>
+          <button id="bossBtn" class="icon-text-button" title="快速切换为普通日历，快捷键 Ctrl + Shift + H"><span>⌁</span><span>快速隐藏</span></button>
+        </div>
+      </aside>
+
+      <main class="main-content">
+        <header class="topbar">
+          <div>
+            <p id="dateEyebrow" class="eyebrow"></p>
+            <h1 id="pageTitle">今天这班，走到这里</h1>
+          </div>
+          <div class="top-actions">
+            <span id="syncState" class="local-pill">● 仅存本机</span>
+            <button id="miniBtn" class="square-button" title="打开迷你桌面视图" aria-label="打开迷你桌面视图">▣</button>
+            <button id="settingsBtn" class="square-button" title="工作参数" aria-label="打开工作参数">⚙</button>
+          </div>
+        </header>
+
+        <section id="todayView" class="view active" aria-labelledby="pageTitle">
+          <div class="today-layout">
+            <article class="hero-panel">
+              <div class="hero-head">
+                <span id="workStatus" class="status-label"><i></i> 计薪进行中</span>
+                <span id="shiftLabel" class="shift-label"></span>
+              </div>
+              <div class="hero-main">
+                <div class="countdown-block">
+                  <p id="countdownLabel">距离今天下班</p>
+                  <strong id="countdown">00:00:00</strong>
+                </div>
+                <div class="income-panel">
+                  <p class="section-index">时间到账</p>
+                  <p class="panel-label">本班累计</p>
+                  <strong id="todayEarned" class="money-value">¥0.00</strong>
+                  <div class="rate-stack">
+                    <span id="hourlyRate">¥0.00 / 小时</span>
+                    <span id="secondRate">¥0.0000 / 秒</span>
+                  </div>
+                </div>
+              </div>
+              <div class="timeline-block">
+                <div class="progress-row">
+                  <span id="progressLabel">今日进度 0%</span>
+                  <div class="progress-track"><div id="progressBar" class="progress-bar"></div></div>
+                </div>
+                <div class="timeline-captions"><span>上班</span><span>有效工时</span><span>下班</span></div>
+              </div>
+              <p class="hero-note"><span>今日备注</span> 看清时间去向，也给生活留出准时开始的位置。</p>
+            </article>
+
+            <aside class="today-side" aria-label="今日辅助信息">
+              <article class="equivalent-panel">
+                <p class="section-index">换个视角</p>
+                <p class="panel-label">今天的劳动可以覆盖</p>
+                <strong id="equivalentValue">0 杯咖啡</strong>
+                <span id="equivalentPrice">每份按 ¥15 计算</span>
+                <button class="text-link" data-view-link="convert">查看时间换算 →</button>
+              </article>
+
+              <article class="paid-break-panel">
+                <div>
+                  <p class="section-index">片刻记录</p>
+                  <p class="panel-label">暂离计时</p>
+                  <strong id="breakDisplay">本月 0 次</strong>
+                  <span id="breakSummary">累计 00:00 · ¥0.00</span>
+                </div>
+                <button id="breakBtn" class="primary-button">开始计时</button>
+              </article>
+            </aside>
+
+            <article class="net-income-panel">
+              <p class="section-index">扣除支出后</p>
+              <p class="panel-label">每个工作日可留下</p>
+              <strong id="dailyNetIncome">¥0.00 / 工作日</strong>
+              <span id="dailyDeductions">每日分摊支出 ¥0.00</span>
+              <span id="currentNetIncome">当前累计纯收入 ¥0.00</span>
+              <div class="net-income-footer"><span>本月预计</span><strong id="monthlyNetIncome">¥0.00</strong></div>
+            </article>
+
+            <article class="month-preview">
+              <div class="section-heading">
+                <div><p class="section-index">本月台账</p><h2>收入落点</h2></div>
+                <button class="text-link" data-view-link="calendar">打开月历 →</button>
+              </div>
+              <div class="month-metrics">
+                <div><span>本月累计</span><strong id="monthEarned">¥0</strong></div>
+                <div><span>完成工作日</span><strong id="completedDays">0 天</strong></div>
+                <div><span>发薪日</span><strong id="paydayValue">每月 10 日</strong></div>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <section id="calendarView" class="view">
+          <div class="calendar-toolbar">
+            <div><p class="section-index">计薪月历</p><h2 id="calendarTitle"></h2></div>
+            <div class="calendar-actions">
+              <button id="prevMonth" class="square-button" aria-label="上个月">←</button>
+              <button id="currentMonth" class="small-button">本月</button>
+              <button id="nextMonth" class="square-button" aria-label="下个月">→</button>
+            </div>
+          </div>
+          <div class="calendar-summary">
+            <div><span>本月预计</span><strong id="calendarExpected">¥0</strong></div>
+            <div><span>目前累计</span><strong id="calendarActual">¥0</strong></div>
+            <div><span>工作进度</span><strong id="calendarProgress">0%</strong></div>
+          </div>
+          <div class="calendar-card">
+            <div class="weekdays"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+            <div id="calendarGrid" class="calendar-grid"></div>
+          </div>
+          <div id="dayDetail" class="day-detail" aria-live="polite">选择一个日期查看当日状态</div>
+          <p class="calendar-rule-note"><span id="calendarRuleText"></span><a id="calendarRuleLink" target="_blank" rel="noreferrer">查看官方通知</a></p>
+        </section>
+
+        <section id="convertView" class="view">
+          <div class="view-heading"><p class="section-index">时间换算</p><h2>把价格放进你的时间坐标</h2><p>用当前计薪标准衡量一笔消费需要投入多少有效工作时间。</p></div>
+          <div class="converter-panel">
+            <label for="quickPrice">输入价格</label>
+            <div class="price-input"><span>¥</span><input id="quickPrice" type="number" min="0" step="0.01" value="100" /></div>
+            <div class="conversion-result"><span>需要工作</span><strong id="quickDuration">0 分钟</strong><small id="quickExplanation"></small></div>
+          </div>
+          <div class="section-heading item-heading">
+            <div><p class="section-index">储蓄目标</p><h2>心愿计划</h2></div>
+            <button id="addItemBtn" class="primary-button compact">＋ 新增项目</button>
+          </div>
+          <div id="itemsGrid" class="items-grid"></div>
+
+          <div class="section-heading expense-heading">
+            <div><p class="section-index">日常支出</p><h2>固定消费</h2><p>按工作日、自然日或整月记录固定支出，并计入纯收入。</p></div>
+            <button id="addExpenseBtn" class="primary-button compact">＋ 记录消费</button>
+          </div>
+          <div class="expense-summary">
+            <div><span>每日消费</span><strong id="dailyExpenseTotal">¥0.00</strong></div>
+            <div><span>每月消费</span><strong id="monthlyExpenseTotal">¥0.00</strong></div>
+            <div><span>每日纯收入</span><strong id="expenseDailyNet">¥0.00</strong></div>
+          </div>
+          <div class="expense-lists">
+            <section class="expense-column">
+              <div class="expense-column-head"><div><span>按日重复</span><h3>日常支出</h3></div><button class="add-expense-inline" data-expense-type="daily">＋</button></div>
+              <div id="dailyExpenseList" class="expense-list"></div>
+            </section>
+            <section class="expense-column">
+              <div class="expense-column-head"><div><span>按月重复</span><h3>月度支出</h3></div><button class="add-expense-inline" data-expense-type="monthly">＋</button></div>
+              <div id="monthlyExpenseList" class="expense-list"></div>
+            </section>
+          </div>
+        </section>
+
+        <section id="profileView" class="view">
+          <div class="view-heading"><p class="section-index">个人设置</p><h2>管理你的时间账本</h2><p>所有数据默认保存在当前设备，不会上传服务器。</p></div>
+          <div class="profile-grid">
+            <article class="stat-panel"><span>估算日薪</span><strong id="dailyRate">¥0.00</strong><small>按每月工作日均摊</small></article>
+            <article class="stat-panel"><span>估算时薪</span><strong id="profileHourly">¥0.00</strong><small>已扣除午休时间</small></article>
+            <article class="stat-panel"><span>本月工间记录</span><strong id="profileBreakEarned">¥0.00</strong><small id="profileBreakTime">累计 0 分钟</small></article>
+          </div>
+          <article class="settings-summary">
+            <div class="section-heading"><div><p class="section-index">计薪设置</p><h2>当前工作参数</h2></div><button id="editSettingsBtn" class="small-button">编辑参数</button></div>
+            <dl id="settingsSummary"></dl>
+          </article>
+          <article class="privacy-panel">
+            <div><p class="section-index">数据与隐私</p><h2>仅保存在本机</h2><p>设置、目标、支出和工间记录都保存在这台设备的浏览器中。</p></div>
+            <button id="clearDataBtn" class="danger-button">清除本地数据</button>
+          </article>
+        </section>
+      </main>
+
+      <nav class="mobile-nav" aria-label="移动端主导航">
+        <button class="nav-item active" data-view="today"><span class="nav-icon">◷</span><span>今日</span></button>
+        <button class="nav-item" data-view="calendar"><span class="nav-icon">▦</span><span>月历</span></button>
+        <button class="nav-item" data-view="convert"><span class="nav-icon">⇄</span><span>换算</span></button>
+        <button class="nav-item" data-view="profile"><span class="nav-icon">◎</span><span>我的</span></button>
+      </nav>
+    </div>
+
+    <section id="bossScreen" class="boss-screen" hidden>
+      <header><div><p class="eyebrow">月历</p><h1 id="bossTitle"></h1></div><button id="exitBossBtn" class="small-button">返回</button></header>
+      <div class="boss-weekdays"><span>周一</span><span>周二</span><span>周三</span><span>周四</span><span>周五</span><span>周六</span><span>周日</span></div>
+      <div id="bossGrid" class="boss-grid"></div>
+    </section>
+
+    <section id="miniScreen" class="mini-screen" hidden>
+      <div class="mini-head"><span id="miniStatus">计薪进行中</span><button id="closeMiniBtn" aria-label="退出迷你视图">×</button></div>
+      <strong id="miniEarned">¥0.00</strong>
+      <div><span id="miniCountdown">00:00:00</span><span id="miniProgressText">0%</span></div>
+      <div class="progress-track"><div id="miniProgressBar" class="progress-bar"></div></div>
+    </section>
+
+    <dialog id="settingsDialog">
+      <form id="settingsForm" method="dialog">
+        <div class="dialog-head"><div><p class="section-index">计薪设置</p><h2>工作参数</h2></div><button class="close-button" value="cancel" formnovalidate aria-label="关闭">×</button></div>
+        <div class="form-grid">
+          <label>税前月薪（元）<input name="salary" type="number" min="1" step="0.01" required /></label>
+          <label>入职日期<input name="joinDate" type="date" required /></label>
+          <label>上班时间<input name="startTime" type="time" required /></label>
+          <label>下班时间<input name="endTime" type="time" required /></label>
+          <label>午休开始<input name="breakStart" type="time" required /></label>
+          <label>午休结束<input name="breakEnd" type="time" required /></label>
+          <label>每月发薪日<input name="payday" type="number" min="1" max="31" required /></label>
+          <label>显示口径<input name="displayBasis" type="text" maxlength="12" required /></label>
+        </div>
+        <p id="settingsError" class="form-error" role="alert"></p>
+        <div class="dialog-actions"><button value="cancel" formnovalidate class="small-button">取消</button><button id="saveSettingsBtn" value="default" class="primary-button">保存参数</button></div>
+      </form>
+    </dialog>
+
+    <dialog id="itemDialog">
+      <form id="itemForm" method="dialog">
+        <div class="dialog-head"><div><p class="section-index">心愿计划</p><h2 id="itemDialogTitle">新增想买项目</h2></div><button class="close-button" value="cancel" formnovalidate aria-label="关闭">×</button></div>
+        <div class="form-grid single">
+          <label>想买什么<input name="name" type="text" maxlength="16" placeholder="例如：一张演出票" required /></label>
+          <label>目标价格（元）<input name="price" type="number" min="0.01" step="0.01" placeholder="299" required /></label>
+          <label>每日投入（元）<input name="dailyContribution" type="number" min="0.01" step="0.01" placeholder="例如：20" required /></label>
+        </div>
+        <div class="dialog-actions"><button value="cancel" formnovalidate class="small-button">取消</button><button id="saveItemBtn" value="default" class="primary-button">保存项目</button></div>
+      </form>
+    </dialog>
+
+    <dialog id="expenseDialog">
+      <form id="expenseForm" method="dialog">
+        <div class="dialog-head"><div><p class="section-index">固定支出</p><h2 id="expenseDialogTitle">记录消费</h2></div><button class="close-button" value="cancel" formnovalidate aria-label="关闭">×</button></div>
+        <div class="form-grid single">
+          <label>消费名称<input name="name" type="text" maxlength="16" placeholder="例如：通勤" required /></label>
+          <label>金额（元）<input name="amount" type="number" min="0.01" step="0.01" placeholder="20" required /></label>
+          <label>消费周期<select name="frequency" required><option value="daily">每日消费</option><option value="monthly">每月消费</option></select></label>
+          <label id="dailyModeField">每日消费发生在<select name="dailyMode"><option value="workday">仅法定工作日</option><option value="calendar-day">每个自然日</option></select></label>
+        </div>
+        <div class="dialog-actions"><button value="cancel" formnovalidate class="small-button">取消</button><button id="saveExpenseBtn" value="default" class="primary-button">保存消费</button></div>
+      </form>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script type="module" src="/src/app.js"></script>
+  </body>
+</html>
