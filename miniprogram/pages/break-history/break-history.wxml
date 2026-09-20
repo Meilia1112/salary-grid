@@ -1,0 +1,27 @@
+<view class="page history-page">
+  <text class="eyebrow">BREAK HISTORY / 工间积累</text>
+  <text class="page-title">每一次片刻，都有记录</text>
+  <view class="month-filter">
+    <picker mode="date" fields="month" value="{{month}}" bindchange="changeMonth" aria-label="选择记录月份"><view class="picker-value">{{monthText}} <text>▾</text></view></picker>
+    <button size="mini" class="secondary" bindtap="currentMonth">本月</button>
+  </view>
+  <view class="summary-grid history-summary">
+    <view class="summary-item"><text class="summary-label">已完成记录</text><text class="summary-value">{{count}} 次</text></view>
+    <view class="summary-item"><text class="summary-label">累计时长（时:分:秒）</text><text class="summary-value">{{durationText}}</text></view>
+    <view class="summary-item summary-total"><text class="summary-label">累计金额</text><text class="summary-value">{{amountText}}</text></view>
+  </view>
+  <view wx:if="{{activeBreak.active}}" class="active-break panel">
+    <text class="eyebrow">正在计时</text><text class="muted small">开始于 {{activeBreak.startedText}}</text>
+    <view class="active-values"><text>{{activeBreak.durationText}}</text><text>{{activeBreak.amountText}}</text></view>
+    <button size="mini" class="secondary" bindtap="goToday">返回今日结束计时</button>
+  </view>
+  <text class="toast-note">按开始日期归入月份。金额为该次结算时的工资估算，已包含在工资中；时长格式为时:分:秒。</text>
+  <view wx:if="{{!groups.length}}" class="empty history-empty"><text>这个月还没有工间记录</text><text class="muted small">在“今日”开始计时，结束后自动保存。</text><button size="mini" class="primary" bindtap="goToday">去今日计时</button></view>
+  <view wx:for="{{groups}}" wx:key="date" class="history-group">
+    <view class="history-date"><text>{{item.dateText}}</text><text class="muted small">{{item.items.length}} 次</text></view>
+    <view wx:for="{{item.items}}" wx:key="id" wx:for-item="row" class="history-row panel">
+      <text class="record-time">{{row.timeText}}</text>
+      <view class="record-values"><view><text class="summary-label">持续时长</text><text class="record-value">{{row.durationText}}</text></view><view><text class="summary-label">本次金额</text><text class="record-value">{{row.amountText}}</text></view></view>
+    </view>
+  </view>
+</view>

@@ -1,6 +1,6 @@
 App({
   onLaunch() {
-    const { ensureState } = require("./utils/store");
-    ensureState();
+    const { getState } = require("./utils/store");
+    getState();
   }
 });

@@ -20,7 +20,13 @@
 
   <view class="quick-grid">
     <view class="quick panel"><text class="eyebrow">本月累计</text><text class="quick-value">{{monthEarned}}</text><text class="muted small">完成 {{completedDays}} 个工作日</text></view>
-    <view class="quick panel"><text class="eyebrow">片刻记录</text><text class="quick-value break-value">{{breakSummary}}</text><button class="primary" bindtap="toggleBreak">{{breakText}}</button></view>
+    <view class="quick panel"><text class="eyebrow">本月工间积累</text><text class="quick-value">{{breakAmount}}</text><text class="muted small">{{breakCount}} 次 · {{breakDuration}}</text></view>
   </view>
-  <button class="text-button convert-link" bindtap="goConvert">查看时间换算与心愿计划 →</button>
+  <view class="break-panel panel">
+    <view class="section-head"><view><text class="eyebrow">片刻记录</text><text class="section-title">工间计时</text></view><button size="mini" class="secondary" bindtap="goBreakHistory">查看明细</button></view>
+    <block wx:if="{{activeBreak.active}}"><text class="muted small break-start">开始于 {{activeBreak.startedText}}</text><view class="break-live"><text>{{activeBreak.durationText}}</text><text>{{activeBreak.amountText}}</text></view></block>
+    <text wx:else class="muted small break-start">每次结束后，自动记录时间和对应金额。</text>
+    <button size="mini" class="primary break-toggle" bindtap="toggleBreak">{{breakText}}</button>
+  </view>
+  <button size="mini" class="text-button convert-link" bindtap="goConvert">查看时间换算与心愿计划 →</button>
 </view>

@@ -5,7 +5,7 @@
 .convert-page .section-title { font-size:32rpx; }
 /* Reset v2 button width and auto margins inside this page's layouts. */
 .convert-page button.primary { width:auto; min-width:0; margin:0; padding:0 24rpx; display:flex; align-items:center; justify-content:center; font-size:26rpx; line-height:1; }
-.convert-page button.section-action { width:152rpx; height:76rpx; padding:0; white-space:nowrap; }
+.convert-page button.section-action { width:152rpx; height:80rpx; padding:0; white-space:nowrap; }
 .converter { padding:24rpx; border-left:12rpx solid #3155ff; }
 .price { width:100%; min-width:0; height:88rpx; padding:0; border:0; border-bottom:4rpx solid #17151f; color:#17151f; font-size:56rpx; font-weight:700; }
 .result { margin-top:22rpx; padding:22rpx; display:flex; flex-direction:column; gap:8rpx; border:4rpx solid #17151f; background:#ff4d5f; color:#fff; }
@@ -29,15 +29,13 @@
 .net-summary .summary-value { min-width:0; text-align:right; }
 .expense-columns { margin-top:26rpx; display:flex; flex-direction:column; gap:22rpx; }
 .convert-page .expense-section { min-width:0; padding:24rpx; box-shadow:none; }
-.expense-head { display:grid; grid-template-columns:minmax(0,1fr) 72rpx; align-items:center; gap:20rpx; padding-bottom:18rpx; border-bottom:3rpx solid #17151f; font-weight:700; }
+.expense-head { display:grid; grid-template-columns:minmax(0,1fr) 80rpx; align-items:center; gap:20rpx; padding-bottom:18rpx; border-bottom:3rpx solid #17151f; font-weight:700; }
 .expense-head>view { min-width:0; display:flex; flex-direction:column; gap:5rpx; }
-.convert-page .expense-head button.icon-button { width:72rpx; height:72rpx; min-width:0; min-height:72rpx; margin:0; padding:0; display:flex; align-items:center; justify-content:center; font-size:32rpx; line-height:1; }
+.convert-page .expense-head button.icon-button { width:80rpx; height:80rpx; min-width:0; min-height:80rpx; margin:0; padding:0; display:flex; align-items:center; justify-content:center; font-size:32rpx; line-height:1; }
 .expense { min-width:0; min-height:94rpx; padding:16rpx 0; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,45%); align-items:center; gap:16rpx; border-bottom:2rpx solid #dfe4e2; }
 .expense:last-child { border-bottom:0; padding-bottom:0; }
 .expense>view { min-width:0; display:flex; flex-direction:column; gap:5rpx; overflow-wrap:anywhere; }
 .expense>text { min-width:0; text-align:right; font-size:28rpx; font-weight:700; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
 .expense-empty { padding:32rpx 0 10rpx; color:#5f6270; text-align:center; font-size:24rpx; }
-/* Page styles also cover its goal and expense forms. */
-.sheet .sheet-head button.icon-button { width:68rpx; height:68rpx; min-width:68rpx; margin:0 0 0 24rpx; padding:0; display:flex; align-items:center; justify-content:center; line-height:1; }
-.sheet .form-actions { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:16rpx; }
-.sheet .form-actions button { width:100%; min-width:0; margin:0; padding:0 12rpx; display:flex; align-items:center; justify-content:center; white-space:nowrap; }
+.goal-form-scroll { height:460rpx; }
+.expense-form-scroll { height:630rpx; }
