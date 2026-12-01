@@ -35,7 +35,7 @@ jobs:
       - name: Prepare static site
         run: |
           mkdir public
-          cp index.html manifest.webmanifest sw.js mini.png public/
+          cp index.html manifest.webmanifest sw.js public/
           cp -R assets src public/
           touch public/.nojekyll
 

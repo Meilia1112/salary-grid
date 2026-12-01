@@ -14,6 +14,7 @@ test("web assets support a GitHub Pages repository subpath", async () => {
   const parsedManifest = JSON.parse(manifest);
 
   assert.doesNotMatch(html, /(?:href|src)="\//);
+  assert.match(html, /href="\.\/assets\/app-icon\.svg"/);
   assert.equal(parsedManifest.start_url, "./");
   assert.equal(parsedManifest.scope, "./");
   assert.match(parsedManifest.icons[0].src, /^\.\//);
