@@ -33,3 +33,10 @@ test("mobile color controls do not inherit full-width form input sizing", async 
   assert.match(styles, /\.amount-field input \{[^}]*flex: 1;[^}]*min-width: 0;/);
   assert.match(styles, /\.form-grid \.image-picker input \{[^}]*width: 1px;[^}]*height: 1px;/);
 });
+
+test("mobile calendar fits all seven weekdays without horizontal scrolling", async () => {
+  const styles = await read("src/styles.css");
+  assert.doesNotMatch(styles, /\.weekdays, \.calendar-grid \{ min-width: 560px;/);
+  assert.match(styles, /\.weekdays, \.calendar-grid \{ width: 100%; min-width: 0; grid-template-columns: repeat\(7, minmax\(0, 1fr\)\); \}/);
+  assert.match(styles, /\.calendar-day \{ min-width: 0; min-height: 68px; aspect-ratio: auto;/);
+});

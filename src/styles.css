@@ -436,7 +436,7 @@ dialog form { padding: 26px; }
 @media (max-width: 760px) {
   .app-shell { display: block; }
   .sidebar { display: none; }
-  .main-content { padding: 20px 16px 94px; }
+  .main-content { padding: 20px 12px calc(100px + env(safe-area-inset-bottom)); }
   .topbar { min-height: 58px; margin-bottom: 18px; }
   .topbar h1 { font-size: 22px; }
   .local-pill, #miniBtn { display: none; }
@@ -458,16 +458,26 @@ dialog form { padding: 26px; }
   .net-income-panel { padding: 20px 18px; }
   .month-metrics strong { font-size: 18px; }
   .month-metrics div { padding: 13px 10px; }
-  .mobile-nav { position: fixed; z-index: 10; inset: auto 10px 10px; display: grid; grid-template-columns: repeat(5, 1fr); padding: 4px; border: 3px solid var(--ink); border-radius: 0; background: var(--surface); box-shadow: 5px 5px 0 var(--blue); }
-  .mobile-nav .nav-item { min-width: 0; min-height: 50px; padding: 4px; display: grid; justify-items: center; gap: 0; color: var(--muted); font-size: 10px; }
+  .mobile-nav { position: fixed; z-index: 10; inset: auto 8px max(8px, env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 3px; border: 2px solid var(--ink); border-radius: 0; background: var(--surface); box-shadow: 4px 4px 0 var(--blue); }
+  .mobile-nav .nav-item { min-width: 0; min-height: 48px; padding: 3px 1px; display: grid; justify-items: center; gap: 0; color: var(--muted); font-size: 10px; }
   .mobile-nav .nav-item.active { color: var(--ink); background: var(--yellow); border-bottom-color: var(--acid); }
   .mobile-nav .nav-icon { width: auto; font-size: 18px; }
   .calendar-toolbar { align-items: center; }
   .calendar-summary div { padding: 15px 10px; }
   .calendar-summary strong { font-size: 20px; }
-  .calendar-card { padding: 8px; overflow-x: auto; }
-  .weekdays, .calendar-grid { min-width: 560px; }
-  .calendar-day { min-height: 74px; }
+  .calendar-card { width: 100%; padding: 5px; overflow: visible; border-width: 2px; }
+  .weekdays, .calendar-grid { width: 100%; min-width: 0; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .weekdays span { min-width: 0; padding: 7px 1px; font-size: 10px; text-align: center; }
+  .calendar-grid { border-top-width: 1px; border-left-width: 1px; }
+  .calendar-day { min-width: 0; min-height: 68px; aspect-ratio: auto; padding: 6px 4px; border-right-width: 1px; border-bottom-width: 1px; }
+  .calendar-day.complete::before, .calendar-day.today::before { height: 4px; }
+  .day-top { min-width: 0; gap: 1px; }
+  .day-number { font-size: 11px; line-height: 1; }
+  .day-adjustments { position: absolute; top: 3px; right: 2px; max-width: calc(100% - 18px); flex-direction: column; align-items: flex-end; gap: 1px; }
+  .day-adjustments em { max-width: 100%; padding: 1px 2px; font-size: 6px; overflow: hidden; text-overflow: ellipsis; }
+  .day-value { min-width: 0; font-size: 10px; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .day-state { min-width: 0; font-size: 8px; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .attendance-month-summary { margin-right: 0; }
   .attendance-summary-grid { grid-template-columns: 1fr 1fr; }
   .attendance-summary-grid > div:nth-child(3) { border-left: 0; border-top: 1px solid var(--ink); }
   .attendance-summary-grid > div:nth-child(4) { border-top: 1px solid var(--ink); }
@@ -510,10 +520,29 @@ dialog form { padding: 26px; }
 }
 
 @media (max-width: 390px) {
+  .main-content { padding-right: 8px; padding-left: 8px; }
   .topbar h1 { font-size: 19px; }
   .section-heading { gap: 10px; }
   .section-heading h2 { font-size: 18px; }
   .money-value { font-size: 32px; }
+  .calendar-toolbar { gap: 8px; }
+  .calendar-toolbar h2 { font-size: 21px; }
+  .calendar-actions { gap: 4px; }
+  .calendar-actions .square-button { min-width: 34px; min-height: 34px; }
+  .calendar-actions .small-button { min-height: 34px; padding: 0 8px; font-size: 11px; }
+  .calendar-summary { margin-top: 16px; margin-right: 3px; margin-bottom: 14px; }
+  .calendar-summary div { min-width: 0; padding: 12px 6px; }
+  .calendar-summary span { font-size: 9px; }
+  .calendar-summary strong { font-size: 16px; overflow-wrap: anywhere; }
+  .calendar-card { padding: 3px; }
+  .calendar-day { min-height: 62px; padding: 5px 2px; }
+  .day-number { font-size: 10px; }
+  .day-value { font-size: 9px; }
+  .day-state { font-size: 7px; }
+  .attendance-summary-head { padding: 14px 12px 11px; gap: 8px; }
+  .attendance-summary-head h3 { font-size: 18px; }
+  .attendance-summary-grid > div { padding: 12px; }
+  .attendance-summary-grid strong { font-size: 17px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

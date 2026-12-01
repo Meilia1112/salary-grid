@@ -17,10 +17,10 @@ import {
   isWorkday,
   parseDateOnly,
   validateConfig
-} from "./calculations.js?v=21";
-import { getHolidayInfo, getScheduleMeta } from "./holiday-calendar.js?v=21";
-import { DEFAULT_CATEGORIES, LEDGER_COLORS, getBookSummary, getLedgerSummary, groupTransactionsByDate } from "./ledger.js?v=21";
-import { clearAttachments, deleteAttachment, getAttachment, saveAttachment } from "./attachment-store.js?v=21";
+} from "./calculations.js?v=23";
+import { getHolidayInfo, getScheduleMeta } from "./holiday-calendar.js?v=23";
+import { DEFAULT_CATEGORIES, LEDGER_COLORS, getBookSummary, getLedgerSummary, groupTransactionsByDate } from "./ledger.js?v=23";
+import { clearAttachments, deleteAttachment, getAttachment, saveAttachment } from "./attachment-store.js?v=23";
 
 const STORAGE_KEY = "salary-grid-state-v1";
 const defaultItemCreatedAt = Date.now();
@@ -637,6 +637,7 @@ function renderCalendar(now = new Date()) {
     ].join("");
     cells.push(`<button class="calendar-day ${descriptor.className}" data-date="${dateKey}" data-state="${descriptor.state}" data-earned="${descriptor.earned}" aria-label="${day}日，${descriptor.state}"><span class="day-top"><span class="day-number">${String(day).padStart(2, "0")}</span><span class="day-adjustments">${badges}</span></span><span class="day-value">${descriptor.value}</span><span class="day-state">${descriptor.state}</span></button>`);
   }
+  while (cells.length % 7) cells.push('<div class="calendar-day empty" aria-hidden="true"></div>');
   $("#calendarGrid").innerHTML = cells.join("");
   $$(".calendar-day[data-date]").forEach((button) => button.addEventListener("click", () => showDayDetail(button)));
 }
