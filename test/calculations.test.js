@@ -18,6 +18,7 @@ import {
   isWorkday,
   validateConfig
 } from "../src/calculations.js";
+import { getHolidayInfo, getScheduleMeta, supportedHolidayYears } from "../src/holiday-calendar.js";
 
 const config = { ...DEFAULT_CONFIG, joinDate: "2020-01-01" };
 
@@ -68,6 +69,22 @@ test("uses statutory holidays and weekend makeup workdays", () => {
   const holiday = getDayProgress(new Date(2026, 8, 25, 11, 0, 0), config);
   assert.equal(holiday.status, "holiday");
   assert.match(holiday.label, /中秋节/);
+});
+
+test("uses the official 2027 holiday and makeup-workday schedule", () => {
+  assert.equal(getScheduleMeta(2027).supported, true);
+  assert.match(getScheduleMeta(2027).source, /content_7085101/);
+  assert.deepEqual(supportedHolidayYears, [2025, 2026, 2027]);
+  assert.deepEqual(getHolidayInfo(new Date(2027, 0, 1)), { type: "holiday", name: "元旦" });
+  assert.deepEqual(getHolidayInfo(new Date(2027, 1, 5)), { type: "holiday", name: "春节" });
+  assert.deepEqual(getHolidayInfo(new Date(2027, 5, 9)), { type: "holiday", name: "端午节" });
+  assert.deepEqual(getHolidayInfo(new Date(2027, 8, 15)), { type: "holiday", name: "中秋节" });
+  assert.equal(isWorkday(new Date(2027, 0, 31)), true);
+  assert.equal(isWorkday(new Date(2027, 1, 14)), true);
+  assert.equal(isWorkday(new Date(2027, 4, 8)), true);
+  assert.equal(isWorkday(new Date(2027, 8, 26)), true);
+  assert.equal(isWorkday(new Date(2027, 9, 9)), true);
+  assert.equal(countWorkdaysInMonth(new Date(2027, 1, 1)), 15);
 });
 
 test("does not count salary before the employment date", () => {

@@ -1,16 +1,16 @@
-const CACHE = "salary-grid-v20";
+const CACHE = "salary-grid-v21";
 const APP_SHELL = new URL("./index.html", self.location.href).href;
 const ASSETS = [
   "./",
-  "./?v=20",
+  "./?v=21",
   "./index.html",
-  "./src/styles.css?v=20",
-  "./src/app.js?v=20",
-  "./src/calculations.js?v=20",
-  "./src/holiday-calendar.js?v=20",
-  "./src/ledger.js?v=20",
-  "./src/attachment-store.js?v=20",
-  "./manifest.webmanifest?v=20",
+  "./src/styles.css?v=21",
+  "./src/app.js?v=21",
+  "./src/calculations.js?v=21",
+  "./src/holiday-calendar.js?v=21",
+  "./src/ledger.js?v=21",
+  "./src/attachment-store.js?v=21",
+  "./manifest.webmanifest?v=21",
   "./assets/app-icon.svg"
 ].map((path) => new URL(path, self.location.href).href);
 

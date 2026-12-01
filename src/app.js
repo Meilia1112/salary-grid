@@ -17,10 +17,10 @@ import {
   isWorkday,
   parseDateOnly,
   validateConfig
-} from "./calculations.js?v=20";
-import { getHolidayInfo, getScheduleMeta } from "./holiday-calendar.js?v=20";
-import { DEFAULT_CATEGORIES, LEDGER_COLORS, getBookSummary, getLedgerSummary, groupTransactionsByDate } from "./ledger.js?v=20";
-import { clearAttachments, deleteAttachment, getAttachment, saveAttachment } from "./attachment-store.js?v=20";
+} from "./calculations.js?v=21";
+import { getHolidayInfo, getScheduleMeta } from "./holiday-calendar.js?v=21";
+import { DEFAULT_CATEGORIES, LEDGER_COLORS, getBookSummary, getLedgerSummary, groupTransactionsByDate } from "./ledger.js?v=21";
+import { clearAttachments, deleteAttachment, getAttachment, saveAttachment } from "./attachment-store.js?v=21";
 
 const STORAGE_KEY = "salary-grid-state-v1";
 const defaultItemCreatedAt = Date.now();

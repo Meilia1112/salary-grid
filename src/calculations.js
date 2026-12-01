@@ -1,4 +1,4 @@
-import { getHolidayInfo } from "./holiday-calendar.js?v=20";
+import { getHolidayInfo } from "./holiday-calendar.js?v=21";
 
 export const DEFAULT_CONFIG = Object.freeze({
   salary: 10000,
