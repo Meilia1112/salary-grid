@@ -1,5 +1,18 @@
-const CACHE = "salary-grid-v11";
-const ASSETS = ["/", "/index.html", "/src/styles.css", "/src/app.js", "/src/calculations.js", "/src/holiday-calendar.js", "/src/ledger.js", "/src/attachment-store.js", "/manifest.webmanifest", "/assets/app-icon.svg"];
+const CACHE = "salary-grid-v20";
+const APP_SHELL = new URL("./index.html", self.location.href).href;
+const ASSETS = [
+  "./",
+  "./?v=20",
+  "./index.html",
+  "./src/styles.css?v=20",
+  "./src/app.js?v=20",
+  "./src/calculations.js?v=20",
+  "./src/holiday-calendar.js?v=20",
+  "./src/ledger.js?v=20",
+  "./src/attachment-store.js?v=20",
+  "./manifest.webmanifest?v=20",
+  "./assets/app-icon.svg"
+].map((path) => new URL(path, self.location.href).href);
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS)));
@@ -13,5 +26,21 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
-  event.respondWith(caches.match(event.request).then((cached) => cached || fetch(event.request)));
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
+  event.respondWith((async () => {
+    try {
+      const response = await fetch(event.request);
+      if (response.ok) {
+        const cache = await caches.open(CACHE);
+        await cache.put(event.request, response.clone());
+      }
+      return response;
+    } catch {
+      const cached = await caches.match(event.request);
+      if (cached) return cached;
+      if (event.request.mode === "navigate") return caches.match(APP_SHELL);
+      return Response.error();
+    }
+  })());
 });

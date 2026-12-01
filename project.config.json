@@ -2,7 +2,7 @@
   "description": "薪格微信小程序",
   "miniprogramRoot": "miniprogram/",
   "compileType": "miniprogram",
-  "appid": "wx475298619ee6cd8e",
+  "appid": "wx3557ae9bf7054ed0",
   "projectname": "salary-grid",
   "setting": {
     "es6": true,
@@ -32,5 +32,6 @@
     "ignore": [],
     "include": []
   },
-  "editorSetting": {}
+  "editorSetting": {},
+  "isGameTourist": false
 }

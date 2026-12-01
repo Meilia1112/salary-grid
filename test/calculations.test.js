@@ -5,8 +5,13 @@ import {
   countWorkdaysInMonth,
   formatClock,
   formatWorkDuration,
+  getAttendanceImpact,
+  getAttendanceMonthSummary,
+  getBreakSecondsForDate,
   getDayProgress,
+  getGoalDeadlinePlan,
   getGoalProgress,
+  getMaximumManualIdleMinutes,
   getMonthStats,
   getNetIncomeSummary,
   getRates,
@@ -83,6 +88,54 @@ test("projects a wish-list goal from its daily contribution", () => {
   assert.equal(goal.targetDate.toDateString(), new Date(2026, 8, 24).toDateString());
 });
 
+test("calculates daily and monthly contributions for a target date", () => {
+  const now = new Date(2026, 8, 17, 18, 0, 0);
+  const item = {
+    price: 300,
+    dailyContribution: 0,
+    baseAllocated: 0,
+    planStartedAt: now.getTime(),
+    createdAt: now.getTime()
+  };
+  const plan = getGoalDeadlinePlan(item, config, "2026-09-24", now);
+  assert.equal(plan.possible, true);
+  assert.equal(plan.remainingWorkdays, 6);
+  assert.equal(plan.requiredDaily, 50);
+  assert.equal(plan.currentMonthAmount, 300);
+  assert.equal(plan.averageMonthly, 300);
+  assert.equal(plan.monthlySchedule.reduce((sum, entry) => sum + entry.amount, 0), 300);
+});
+
+test("finishes a deadline plan on the last workday before a rest-day target", () => {
+  const now = new Date(2026, 8, 17, 18, 0, 0);
+  const item = {
+    price: 100,
+    dailyContribution: 0,
+    baseAllocated: 0,
+    planStartedAt: now.getTime(),
+    createdAt: now.getTime()
+  };
+  const plan = getGoalDeadlinePlan(item, config, "2026-09-19", now);
+  assert.equal(plan.possible, true);
+  assert.equal(plan.remainingWorkdays, 1);
+  assert.equal(plan.requiredDaily, 100);
+  assert.equal(plan.contributionDate.toDateString(), new Date(2026, 8, 18).toDateString());
+});
+
+test("preserves accumulated money when a goal plan restarts", () => {
+  const startedAt = new Date(2026, 8, 18, 9, 0, 0);
+  const item = {
+    price: 500,
+    dailyContribution: 25,
+    baseAllocated: 200,
+    planStartedAt: startedAt.getTime(),
+    createdAt: new Date(2026, 8, 14).getTime()
+  };
+  const goal = getGoalProgress(item, config, startedAt);
+  assert.equal(goal.allocated, 200);
+  assert.equal(goal.remaining, 300);
+});
+
 test("deducts daily and monthly expenses from net income", () => {
   const salaryConfig = { ...config, salary: 22000 };
   const expenses = [
@@ -130,4 +183,86 @@ test("deducts everyday expenses on calendar days and commute on workdays", () =>
 test("formats durations", () => {
   assert.equal(formatClock(3661), "01:01:01");
   assert.equal(formatWorkDuration(3661), "1 小时 2 分钟");
+});
+
+test("records leave hours only on employed workdays", () => {
+  const workday = getAttendanceImpact({
+    date: "2026-09-15",
+    leaveEnabled: true,
+    leaveHours: 4
+  }, config);
+  const holiday = getAttendanceImpact({
+    date: "2026-09-25",
+    leaveEnabled: true,
+    leaveHours: 8
+  }, config);
+  assert.equal(workday.leaveHours, 4);
+  assert.equal(holiday.leaveHours, 0);
+});
+
+test("records overtime hours on a statutory holiday", () => {
+  const result = getAttendanceImpact({
+    date: "2026-09-25",
+    overtimeEnabled: true,
+    overtimeHours: 3
+  }, config);
+  assert.equal(result.overtimeHours, 3);
+});
+
+test("separates future attendance plans in the monthly summary", () => {
+  const records = [
+    { date: "2026-09-15", leaveEnabled: true, leaveHours: 4 },
+    { date: "2026-09-19", overtimeEnabled: true, overtimeHours: 2 },
+    { date: "2026-09-30", overtimeEnabled: true, overtimeHours: 3 }
+  ];
+  const summary = getAttendanceMonthSummary(records, new Date(2026, 8, 1), config, new Date(2026, 8, 20, 12, 0, 0));
+  assert.equal(summary.leaveHours, 4);
+  assert.equal(summary.overtimeHours, 5);
+  assert.equal(summary.futureCount, 1);
+  assert.equal(summary.plannedOvertimeHours, 3);
+  assert.equal(summary.recordCount, 3);
+});
+
+test("combines synced break sessions with manually supplemented idle time", () => {
+  const first = new Date(2026, 8, 15, 10, 0, 0).getTime();
+  const second = new Date(2026, 8, 15, 15, 0, 0).getTime();
+  const sessions = [
+    { startedAt: first, durationSeconds: 10 * 60 },
+    { startedAt: second, durationSeconds: 15 * 60 }
+  ];
+  const syncedSeconds = getBreakSecondsForDate(sessions, "2026-09-15");
+  const record = { date: "2026-09-15", idleEnabled: true, idleManualMinutes: 30 };
+  const impact = getAttendanceImpact(record, config, record.date, syncedSeconds);
+  const syncedOnly = getAttendanceMonthSummary([], new Date(2026, 8, 1), config, new Date(2026, 8, 20), sessions);
+  const summary = getAttendanceMonthSummary([record], new Date(2026, 8, 1), config, new Date(2026, 8, 20), sessions);
+  const restDay = getAttendanceImpact({ date: "2026-09-19", idleEnabled: true, idleManualMinutes: 30 }, config, "2026-09-19", 600);
+  assert.equal(syncedSeconds, 25 * 60);
+  assert.equal(impact.syncedIdleMinutes, 25);
+  assert.equal(impact.manualIdleMinutes, 30);
+  assert.equal(impact.idleMinutes, 55);
+  assert.equal(syncedOnly.idleMinutes, 25);
+  assert.equal(summary.idleMinutes, 55);
+  assert.equal(summary.recordCount, 1);
+  assert.equal(restDay.idleMinutes, 0);
+});
+
+test("keeps manually supplemented idle time below one standard workday", () => {
+  assert.equal(getMaximumManualIdleMinutes(config, "2026-09-15"), 479);
+  assert.equal(getMaximumManualIdleMinutes(config, "2026-09-15", 25 * 60), 454);
+
+  const fullDayAttempt = getAttendanceImpact({
+    date: "2026-09-15",
+    idleEnabled: true,
+    idleManualMinutes: 480
+  }, config);
+  const syncedAttempt = getAttendanceImpact({
+    date: "2026-09-15",
+    idleEnabled: true,
+    idleManualMinutes: 480
+  }, config, "2026-09-15", 25 * 60);
+
+  assert.equal(fullDayAttempt.manualIdleMinutes, 479);
+  assert.equal(fullDayAttempt.idleMinutes, 479);
+  assert.equal(syncedAttempt.manualIdleMinutes, 454);
+  assert.equal(syncedAttempt.idleMinutes, 479);
 });

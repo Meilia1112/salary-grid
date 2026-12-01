@@ -5,8 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#3155ff" />
     <meta name="description" content="薪格：记录工作时间、收入进度与生活目标" />
-    <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="stylesheet" href="/src/styles.css" />
+    <link rel="icon" href="./mini.png" />
+    <link rel="manifest" href="./manifest.webmanifest?v=20" />
+    <link rel="stylesheet" href="./src/styles.css?v=20" />
     <title>薪格</title>
   </head>
   <body>
@@ -135,6 +136,18 @@
             <div class="weekdays"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
             <div id="calendarGrid" class="calendar-grid"></div>
           </div>
+          <section class="attendance-month-summary" aria-labelledby="attendanceSummaryTitle">
+            <div class="attendance-summary-head">
+              <div><p class="section-index">个人考勤</p><h3 id="attendanceSummaryTitle">本月时长汇总</h3></div>
+              <span id="attendancePlanCount">无未来计划</span>
+            </div>
+            <div class="attendance-summary-grid">
+              <div><span>请假</span><strong id="attendanceLeaveTotal">0 小时</strong></div>
+              <div><span>加班</span><strong id="attendanceOvertimeTotal">0 小时</strong></div>
+              <div><span>工间留白</span><strong id="attendanceIdleTotal">0 分钟</strong></div>
+              <div><span>已记录日期</span><strong id="attendanceRecordedDays">0 天</strong></div>
+            </div>
+          </section>
           <div id="dayDetail" class="day-detail" aria-live="polite">选择一个日期查看当日状态</div>
           <p class="calendar-rule-note"><span id="calendarRuleText"></span><a id="calendarRuleLink" target="_blank" rel="noreferrer">查看官方通知</a></p>
         </section>
@@ -246,6 +259,72 @@
       <div class="progress-track"><div id="miniProgressBar" class="progress-bar"></div></div>
     </section>
 
+    <dialog id="attendanceDialog" class="attendance-drawer">
+      <form id="attendanceForm" novalidate>
+        <div class="attendance-drawer-head">
+          <div><p class="section-index">个人考勤</p><h2 id="attendanceDialogTitle">记录当日状态</h2><p id="attendanceOfficialState"></p></div>
+          <button id="closeAttendanceBtn" type="button" class="close-button" aria-label="关闭">×</button>
+        </div>
+        <div class="attendance-drawer-body">
+          <div class="attendance-base-summary">
+            <div><span>法定状态</span><strong id="attendanceBaseStatus">工作日</strong></div>
+            <div><span>标准工时</span><strong id="attendanceStandardHours">8 小时</strong></div>
+            <div><span>记录性质</span><strong id="attendanceRecordKind">实际记录</strong></div>
+          </div>
+          <p id="attendanceFutureNote" class="attendance-future-note" hidden>这是未来日期，保存后将作为计划显示，不计入当前实发累计。</p>
+
+          <section class="attendance-entry-block">
+            <div class="attendance-entry-head">
+              <div><h3>请假</h3><p>在法定工作日记录请假时长</p></div>
+              <label class="switch-control"><input name="leaveEnabled" type="checkbox" /><span aria-hidden="true"></span><b>启用请假</b></label>
+            </div>
+            <p id="leaveUnavailable" class="attendance-inline-note" hidden>当天不是法定工作日，无需记录请假。</p>
+            <div id="leaveFields" class="attendance-entry-fields" hidden>
+              <label>请假时长<select name="leaveDurationMode"><option value="full">全天</option><option value="half">半天</option><option value="custom">自定义小时</option></select></label>
+              <label id="leaveCustomField" hidden>请假小时数<input name="leaveHours" type="number" min="0.5" max="24" step="0.5" inputmode="decimal" value="1" /></label>
+            </div>
+          </section>
+
+          <section class="attendance-entry-block">
+            <div class="attendance-entry-head">
+              <div><h3>加班</h3><p>工作日、周末和法定假日均可记录</p></div>
+              <label class="switch-control"><input name="overtimeEnabled" type="checkbox" /><span aria-hidden="true"></span><b>启用加班</b></label>
+            </div>
+            <div id="overtimeFields" class="attendance-entry-fields" hidden>
+              <label>加班时长（小时）<input name="overtimeHours" type="number" min="0.5" max="24" step="0.5" inputmode="decimal" value="1" /></label>
+            </div>
+          </section>
+
+          <section class="attendance-entry-block">
+            <div class="attendance-entry-head">
+              <div><h3>工间留白</h3><p>自动汇入片刻计时，也可补录遗漏时长</p></div>
+              <label class="switch-control"><input name="idleEnabled" type="checkbox" /><span aria-hidden="true"></span><b id="idleToggleLabel">启用工间留白</b></label>
+            </div>
+            <p id="idleUnavailable" class="attendance-inline-note" hidden>当天不是法定工作日，不计入工间留白。</p>
+            <div id="idleFields" class="attendance-entry-fields" hidden>
+              <div class="idle-sync-row"><span>片刻计时已同步</span><strong id="idleSyncedTime">0 分钟</strong></div>
+              <label>补录时长（分钟）<small id="idleManualLimit">需小于当天标准工时</small><input name="idleManualMinutes" type="number" min="0" max="479" step="1" inputmode="numeric" value="0" /></label>
+              <div class="idle-total-row"><span>当天留白合计</span><strong id="idleTotalTime">0 分钟</strong></div>
+            </div>
+          </section>
+
+          <label class="attendance-note-field">备注<textarea name="note" maxlength="100" rows="3" placeholder="例如：下午请假、项目加班、补录工间留白"></textarea></label>
+          <div class="attendance-record-preview" aria-live="polite">
+            <span>本次记录</span>
+            <strong id="attendanceRecordSummary">未选择请假、加班或工间留白</strong>
+            <small>仅统计时长，不改变预计工资</small>
+          </div>
+          <p id="attendanceError" class="form-error" role="alert"></p>
+        </div>
+        <div class="attendance-drawer-actions">
+          <button id="deleteAttendanceBtn" type="button" class="danger-button" hidden>删除记录</button>
+          <span></span>
+          <button id="cancelAttendanceBtn" type="button" class="small-button">取消</button>
+          <button class="primary-button" type="submit">保存记录</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog id="settingsDialog">
       <form id="settingsForm" method="dialog">
         <div class="dialog-head"><div><p class="section-index">计薪设置</p><h2>工作参数</h2></div><button class="close-button" value="cancel" formnovalidate aria-label="关闭">×</button></div>
@@ -270,8 +349,27 @@
         <div class="form-grid single">
           <label>想买什么<input name="name" type="text" maxlength="16" placeholder="例如：一张演出票" required /></label>
           <label>目标价格（元）<input name="price" type="number" min="0.01" step="0.01" placeholder="299" required /></label>
-          <label>每日投入（元）<input name="dailyContribution" type="number" min="0.01" step="0.01" placeholder="例如：20" required /></label>
+          <fieldset class="goal-mode-field">
+            <legend>计划方式</legend>
+            <div class="goal-mode-options">
+              <label><input name="planMode" type="radio" value="amount" checked /><span>按投入金额</span></label>
+              <label><input name="planMode" type="radio" value="date" /><span>按目标日期</span></label>
+            </div>
+          </fieldset>
+          <label id="goalAmountField">每个法定工作日投入（元）<input name="dailyContribution" type="number" min="0.01" step="0.01" placeholder="例如：20" required /></label>
+          <label id="goalDateField" hidden>最晚想在哪天买到<input name="targetDate" type="date" /></label>
+          <section id="goalPlanPreview" class="goal-plan-preview" aria-live="polite" hidden>
+            <div class="goal-plan-summary">
+              <div><span>每个工作日</span><strong id="goalRequiredDaily">¥0.00</strong></div>
+              <div><span>本月建议</span><strong id="goalCurrentMonth">¥0.00</strong></div>
+              <div><span>月均投入</span><strong id="goalAverageMonth">¥0.00</strong></div>
+            </div>
+            <p id="goalPlanResult" class="goal-plan-result"></p>
+            <div id="goalMonthlySchedule" class="goal-monthly-schedule"></div>
+            <p id="goalPlanNote" class="goal-plan-note"></p>
+          </section>
         </div>
+        <p id="itemFormError" class="form-error" role="alert"></p>
         <div class="dialog-actions"><button value="cancel" formnovalidate class="small-button">取消</button><button id="saveItemBtn" value="default" class="primary-button">保存项目</button></div>
       </form>
     </dialog>
@@ -326,6 +424,6 @@
     </dialog>
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
-    <script type="module" src="/src/app.js"></script>
+    <script type="module" src="./src/app.js?v=20"></script>
   </body>
 </html>

@@ -21,7 +21,10 @@ createServer(async (request, response) => {
     const filePath = join(root, relative);
     const info = await stat(filePath);
     if (!info.isFile() || !filePath.startsWith(root)) throw new Error("Not found");
-    response.writeHead(200, { "Content-Type": types[extname(filePath)] || "application/octet-stream" });
+    response.writeHead(200, {
+      "Content-Type": types[extname(filePath)] || "application/octet-stream",
+      "Cache-Control": requested === "/sw.js" ? "no-cache, no-store, must-revalidate" : "no-cache"
+    });
     response.end(await readFile(filePath));
   } catch {
     response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });

@@ -4,3 +4,4 @@ mini.png
 qa-*.png
 project.private.config.json
 miniprogram/miniprogram_npm/
+.codex-chrome-profile/

@@ -2,13 +2,14 @@
   "name": "薪格 - 工资进度工具",
   "short_name": "薪格",
   "description": "记录工作时间、收入进度与生活目标",
-  "start_url": "/",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#f3f7f6",
   "theme_color": "#3155ff",
   "icons": [
     {
-      "src": "/assets/app-icon.svg",
+      "src": "./assets/app-icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"

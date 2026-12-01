@@ -2,19 +2,25 @@ import {
   DEFAULT_CONFIG,
   formatClock,
   formatWorkDuration,
+  getAttendanceImpact,
+  getAttendanceMonthSummary,
+  getBreakSecondsForDate,
   getDayProgress,
+  getGoalDeadlinePlan,
   getGoalProgress,
+  getMaximumManualIdleMinutes,
   getMonthStats,
   getNetIncomeSummary,
   getRates,
   isEmployedOn,
   isJoinDate,
   isWorkday,
+  parseDateOnly,
   validateConfig
-} from "./calculations.js";
-import { getHolidayInfo, getScheduleMeta } from "./holiday-calendar.js";
-import { DEFAULT_CATEGORIES, LEDGER_COLORS, getBookSummary, getLedgerSummary, groupTransactionsByDate } from "./ledger.js";
-import { clearAttachments, deleteAttachment, getAttachment, saveAttachment } from "./attachment-store.js";
+} from "./calculations.js?v=20";
+import { getHolidayInfo, getScheduleMeta } from "./holiday-calendar.js?v=20";
+import { DEFAULT_CATEGORIES, LEDGER_COLORS, getBookSummary, getLedgerSummary, groupTransactionsByDate } from "./ledger.js?v=20";
+import { clearAttachments, deleteAttachment, getAttachment, saveAttachment } from "./attachment-store.js?v=20";
 
 const STORAGE_KEY = "salary-grid-state-v1";
 const defaultItemCreatedAt = Date.now();
@@ -34,6 +40,7 @@ const initialState = {
   transactions: [],
   customCategories: { expense: [], income: [] },
   breakSessions: [],
+  attendanceRecords: [],
   activeBreakStartedAt: null,
   privacyMode: false,
   selectedEquivalentId: "coffee"
@@ -46,11 +53,24 @@ function loadState() {
     const config = { ...DEFAULT_CONFIG, ...saved.config };
     delete config.workDays;
     const rawItems = Array.isArray(saved.items) ? saved.items : [...DEFAULT_ITEMS];
-    const items = rawItems.map((item) => ({
-      ...item,
-      dailyContribution: Number(item.dailyContribution) > 0 ? Number(item.dailyContribution) : Math.min(Number(item.price) || 1, 20),
-      createdAt: Number(item.createdAt) || Date.now()
-    }));
+    const items = rawItems.map((item) => {
+      const price = Math.max(0, Number(item.price) || 0);
+      const createdAt = Number(item.createdAt) || Date.now();
+      const legacyPlanStart = new Date(createdAt);
+      legacyPlanStart.setHours(0, 0, 0, 0);
+      const hasDeadline = item.planMode === "date" && parseDateOnly(item.targetDate);
+      const savedDaily = Number(item.dailyContribution);
+      return {
+        ...item,
+        price,
+        planMode: hasDeadline ? "date" : "amount",
+        targetDate: hasDeadline ? item.targetDate : "",
+        dailyContribution: savedDaily > 0 || (hasDeadline && savedDaily === 0) ? savedDaily : Math.min(price || 1, 20),
+        baseAllocated: Math.min(price, Math.max(0, Number(item.baseAllocated) || 0)),
+        planStartedAt: Number(item.planStartedAt) || legacyPlanStart.getTime(),
+        createdAt
+      };
+    });
     return {
       ...structuredClone(initialState),
       ...saved,
@@ -66,7 +86,20 @@ function loadState() {
         expense: Array.isArray(saved.customCategories?.expense) ? saved.customCategories.expense : [],
         income: Array.isArray(saved.customCategories?.income) ? saved.customCategories.income : []
       },
-      breakSessions: Array.isArray(saved.breakSessions) ? saved.breakSessions : []
+      breakSessions: Array.isArray(saved.breakSessions) ? saved.breakSessions : [],
+      attendanceRecords: Array.isArray(saved.attendanceRecords) ? saved.attendanceRecords.map((record) => ({
+        id: record?.id || `attendance-${record?.date}`,
+        date: parseDateOnly(record?.date) ? record.date : "",
+        leaveEnabled: Boolean(record?.leaveEnabled),
+        leaveHours: Math.max(0, Number(record?.leaveHours) || 0),
+        overtimeEnabled: Boolean(record?.overtimeEnabled),
+        overtimeHours: Math.max(0, Number(record?.overtimeHours) || 0),
+        idleEnabled: Boolean(record?.idleEnabled),
+        idleManualMinutes: Math.max(0, Number(record?.idleManualMinutes) || 0),
+        note: String(record?.note || ""),
+        createdAt: Number(record?.createdAt) || Date.now(),
+        updatedAt: Number(record?.updatedAt) || Number(record?.createdAt) || Date.now()
+      })).filter((record) => record.date) : []
     };
   } catch {
     return structuredClone(initialState);
@@ -83,6 +116,7 @@ let editingExpenseId = null;
 let activeBookId = null;
 let editingBookId = null;
 let editingTransactionId = null;
+let editingAttendanceDate = null;
 let pendingAttachmentIds = [];
 let originalAttachmentIds = [];
 let newAttachmentIds = new Set();
@@ -95,6 +129,7 @@ const yuan = new Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY"
 const monthName = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "long" });
 const fullDate = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric", weekday: "long" });
 const goalDate = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "long", day: "numeric", weekday: "short" });
+const goalMonth = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "long" });
 
 function saveState() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -275,6 +310,19 @@ function formatLedgerTime(dateString) {
 function localDateTimeValue(date = new Date()) {
   const offset = date.getTimezoneOffset() * 60000;
   return new Date(date.getTime() - offset).toISOString().slice(0, 16);
+}
+
+function localDateValue(date = new Date()) {
+  const offset = date.getTimezoneOffset() * 60000;
+  return new Date(date.getTime() - offset).toISOString().slice(0, 10);
+}
+
+function unsupportedScheduleYears(startDate, endDate) {
+  const years = [];
+  for (let year = startDate.getFullYear(); year <= endDate.getFullYear(); year += 1) {
+    if (!getScheduleMeta(year).supported) years.push(year);
+  }
+  return years;
 }
 
 function openBookDialog(id = null) {
@@ -477,22 +525,75 @@ async function deleteTransaction() {
   notify("流水已删除");
 }
 
-function dayDescriptor(date, now, rates) {
+function getAttendanceRecord(dateKey) {
+  return state.attendanceRecords.find((record) => record.date === dateKey) || null;
+}
+
+function formatAttendanceHours(hours, standardHours = 8) {
+  const value = Math.max(0, Number(hours) || 0);
+  if (!value) return "0 小时";
+  const days = standardHours > 0 ? Math.floor((value + 0.001) / standardHours) : 0;
+  const remainder = standardHours > 0 ? value - days * standardHours : value;
+  const hourText = Number.isInteger(remainder) ? remainder.toFixed(0) : remainder.toFixed(1);
+  if (days && remainder > 0.01) return `${days} 天 ${hourText} 小时`;
+  if (days) return `${days} 天`;
+  return `${Number.isInteger(value) ? value.toFixed(0) : value.toFixed(1)} 小时`;
+}
+
+function formatAttendanceMinutes(minutes) {
+  return formatWorkDuration(Math.max(0, Number(minutes) || 0) * 60);
+}
+
+function formatCompactMinutes(minutes) {
+  const value = Math.max(0, Math.round(Number(minutes) || 0));
+  if (value < 60) return `${value}m`;
+  const hours = Math.floor(value / 60);
+  const remainder = value % 60;
+  return remainder ? `${hours}h${remainder}m` : `${hours}h`;
+}
+
+function isFutureCalendarDate(date, now = new Date()) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()) > new Date(now.getFullYear(), now.getMonth(), now.getDate());
+}
+
+function attendanceDateContext(date) {
+  const holiday = getHolidayInfo(date);
+  if (!isEmployedOn(date, state.config)) return { status: "尚未入职", detail: "入职日期之前", canLeave: false };
+  if (!isWorkday(date)) {
+    const status = holiday?.type === "holiday" ? `${holiday.name}假期` : "休息日";
+    return { status, detail: status, canLeave: false };
+  }
+  const makeup = holiday?.type === "makeup-workday";
+  const status = makeup ? "调休补班" : "法定工作日";
+  return { status, detail: `${status} · ${state.config.startTime}—${state.config.endTime}`, canLeave: true };
+}
+
+function dayDescriptor(date, now, rates, record = null, syncedIdleSeconds = 0) {
   const sameDay = date.toDateString() === now.toDateString();
   const joinDay = isJoinDate(date, state.config);
   const holiday = getHolidayInfo(date);
   const makeup = holiday?.type === "makeup-workday";
-  if (!isEmployedOn(date, state.config)) return { state: "未入职", value: "—", className: "not-employed", earned: 0 };
+  const impact = getAttendanceImpact(record, state.config, date, syncedIdleSeconds);
+  const planned = isFutureCalendarDate(date, now);
+  const decorate = (descriptor) => {
+    const hasAttendance = impact.leaveHours > 0 || impact.overtimeHours > 0 || impact.idleMinutes > 0;
+    return {
+      ...descriptor,
+      impact,
+      className: `${descriptor.className}${hasAttendance ? " has-attendance" : ""}${hasAttendance && planned ? " planned-attendance" : ""}`
+    };
+  };
+  if (!isEmployedOn(date, state.config)) return decorate({ state: "未入职", value: "—", className: "not-employed", earned: 0 });
   if (!isWorkday(date)) {
     const stateLabel = joinDay ? "入职/假期" : holiday?.name || "休息日";
-    return { state: stateLabel, value: joinDay ? "入职" : "休", className: `${holiday ? "holiday" : "weekend"}${joinDay ? " join" : ""}`, earned: 0 };
+    return decorate({ state: stateLabel, value: joinDay ? "入职" : "休", className: `${holiday ? "holiday" : "weekend"}${joinDay ? " join" : ""}`, earned: 0 });
   }
   if (sameDay) {
     const progress = getDayProgress(now, state.config);
-    return { state: joinDay ? "入职日" : makeup ? "调休补班" : "今天", value: money(progress.earned, 0), className: `today${makeup ? " makeup" : ""}${joinDay ? " join" : ""}`, earned: progress.earned };
+    return decorate({ state: joinDay ? "入职日" : makeup ? "调休补班" : "今天", value: money(progress.earned, 0), className: `today${makeup ? " makeup" : ""}${joinDay ? " join" : ""}`, earned: progress.earned });
   }
-  if (date < now) return { state: joinDay ? "入职日" : makeup ? "调休补班" : "已完成", value: money(rates.daily, 0), className: `complete${makeup ? " makeup" : ""}${joinDay ? " join" : ""}`, earned: rates.daily };
-  return { state: joinDay ? "入职日" : makeup ? "调休补班" : "待开始", value: joinDay ? "入职" : makeup ? money(rates.daily, 0) : "·", className: `future${makeup ? " makeup" : ""}${joinDay ? " join" : ""}`, earned: 0 };
+  if (date < now) return decorate({ state: joinDay ? "入职日" : makeup ? "调休补班" : "已完成", value: money(rates.daily, 0), className: `complete${makeup ? " makeup" : ""}${joinDay ? " join" : ""}`, earned: rates.daily });
+  return decorate({ state: joinDay ? "入职日" : makeup ? "调休补班" : "待开始", value: joinDay ? "入职" : makeup ? money(rates.daily, 0) : "·", className: `future${makeup ? " makeup" : ""}${joinDay ? " join" : ""}`, earned: 0 });
 }
 
 function renderCalendar(now = new Date()) {
@@ -502,11 +603,19 @@ function renderCalendar(now = new Date()) {
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const rates = getRates(state.config, calendarCursor);
   const stats = getMonthStats(calendarCursor, state.config, now);
+  const attendance = getAttendanceMonthSummary(state.attendanceRecords, calendarCursor, state.config, now, state.breakSessions);
   const scheduleMeta = getScheduleMeta(year);
   $("#calendarTitle").textContent = monthName.format(calendarCursor);
   $("#calendarExpected").textContent = money(stats.expected, 0);
   $("#calendarActual").textContent = money(stats.actual, 0);
   $("#calendarProgress").textContent = `${Math.round(stats.progress * 100)}%`;
+  $("#attendanceLeaveTotal").textContent = formatAttendanceHours(attendance.leaveHours, rates.workSeconds / 3600);
+  $("#attendanceOvertimeTotal").textContent = formatAttendanceHours(attendance.overtimeHours, rates.workSeconds / 3600);
+  $("#attendanceIdleTotal").textContent = formatAttendanceMinutes(attendance.idleMinutes);
+  $("#attendanceRecordedDays").textContent = `${attendance.recordCount} 天`;
+  $("#attendancePlanCount").textContent = attendance.futureCount
+    ? `未来计划 ${attendance.futureCount} 天`
+    : attendance.recordCount ? `已记录 ${attendance.recordCount} 天` : "尚未记录";
   $("#calendarRuleText").textContent = scheduleMeta.supported
     ? `${year} 年已按国务院法定节假日及调休补班安排计算。`
     : `${year} 年尚未内置官方安排，暂按周一至周五计算。`;
@@ -517,8 +626,16 @@ function renderCalendar(now = new Date()) {
   for (let index = 0; index < firstDayIndex; index += 1) cells.push('<div class="calendar-day empty" aria-hidden="true"></div>');
   for (let day = 1; day <= daysInMonth; day += 1) {
     const date = new Date(year, month, day);
-    const descriptor = dayDescriptor(date, now, rates);
-    cells.push(`<button class="calendar-day ${descriptor.className}" data-date="${year}-${month + 1}-${day}" data-state="${descriptor.state}" data-earned="${descriptor.earned}"><span class="day-number">${String(day).padStart(2, "0")}</span><span class="day-value">${descriptor.value}</span><span class="day-state">${descriptor.state}</span></button>`);
+    const dateKey = localDateValue(date);
+    const record = getAttendanceRecord(dateKey);
+    const syncedIdleSeconds = getBreakSecondsForDate(state.breakSessions, date);
+    const descriptor = dayDescriptor(date, now, rates, record, syncedIdleSeconds);
+    const badges = [
+      descriptor.impact.leaveHours > 0 ? `<em class="leave">假 ${Number(descriptor.impact.leaveHours.toFixed(1))}h</em>` : "",
+      descriptor.impact.overtimeHours > 0 ? `<em class="overtime">加 ${Number(descriptor.impact.overtimeHours.toFixed(1))}h</em>` : "",
+      descriptor.impact.idleMinutes > 0 ? `<em class="idle">留 ${formatCompactMinutes(descriptor.impact.idleMinutes)}</em>` : ""
+    ].join("");
+    cells.push(`<button class="calendar-day ${descriptor.className}" data-date="${dateKey}" data-state="${descriptor.state}" data-earned="${descriptor.earned}" aria-label="${day}日，${descriptor.state}"><span class="day-top"><span class="day-number">${String(day).padStart(2, "0")}</span><span class="day-adjustments">${badges}</span></span><span class="day-value">${descriptor.value}</span><span class="day-state">${descriptor.state}</span></button>`);
   }
   $("#calendarGrid").innerHTML = cells.join("");
   $$(".calendar-day[data-date]").forEach((button) => button.addEventListener("click", () => showDayDetail(button)));
@@ -528,8 +645,161 @@ function showDayDetail(button) {
   $$(".calendar-day").forEach((cell) => cell.classList.remove("selected"));
   button.classList.add("selected");
   const [year, month, day] = button.dataset.date.split("-").map(Number);
-  const label = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric", weekday: "long" }).format(new Date(year, month - 1, day));
-  $("#dayDetail").textContent = `${label} · ${button.dataset.state} · 估算收入 ${money(Number(button.dataset.earned))}`;
+  const date = new Date(year, month - 1, day);
+  const record = getAttendanceRecord(button.dataset.date);
+  const impact = getAttendanceImpact(record, state.config, date, getBreakSecondsForDate(state.breakSessions, date));
+  const label = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric", weekday: "long" }).format(date);
+  const parts = [`${label} · ${button.dataset.state}`, `基础估算 ${money(Number(button.dataset.earned))}`];
+  if (impact.leaveHours) parts.push(`请假 ${formatAttendanceHours(impact.leaveHours)}`);
+  if (impact.overtimeHours) parts.push(`加班 ${formatAttendanceHours(impact.overtimeHours)}`);
+  if (impact.idleMinutes) parts.push(`工间留白 ${formatAttendanceMinutes(impact.idleMinutes)}`);
+  if (isFutureCalendarDate(date)) parts.push("未来计划");
+  $("#dayDetail").textContent = parts.join(" · ");
+  if (!isEmployedOn(date, state.config)) {
+    notify("入职日期之前不能记录个人考勤");
+    return;
+  }
+  openAttendanceDialog(button.dataset.date);
+}
+
+function attendanceDraftFromForm() {
+  const form = $("#attendanceForm");
+  const date = parseDateOnly(editingAttendanceDate);
+  const rates = getRates(state.config, date || new Date());
+  const standardHours = rates.workSeconds / 3600;
+  const durationMode = form.elements.leaveDurationMode.value;
+  const leaveHours = durationMode === "full"
+    ? standardHours
+    : durationMode === "half" ? standardHours / 2 : Number(form.elements.leaveHours.value);
+  const existing = getAttendanceRecord(editingAttendanceDate);
+  return {
+    id: existing?.id || `attendance-${editingAttendanceDate}`,
+    date: editingAttendanceDate,
+    leaveEnabled: Boolean(form.elements.leaveEnabled.checked),
+    leaveHours,
+    overtimeEnabled: Boolean(form.elements.overtimeEnabled.checked),
+    overtimeHours: Number(form.elements.overtimeHours.value),
+    idleEnabled: Boolean(form.elements.idleEnabled.checked),
+    idleManualMinutes: Number(form.elements.idleManualMinutes.value),
+    note: form.elements.note.value.trim(),
+    createdAt: existing?.createdAt || Date.now(),
+    updatedAt: Date.now()
+  };
+}
+
+function updateAttendancePreview() {
+  if (!editingAttendanceDate) return;
+  const form = $("#attendanceForm");
+  const date = parseDateOnly(editingAttendanceDate);
+  const draft = attendanceDraftFromForm();
+  const syncedIdleSeconds = getBreakSecondsForDate(state.breakSessions, date);
+  const impact = getAttendanceImpact(draft, state.config, date, syncedIdleSeconds);
+  const details = [];
+  if (impact.leaveHours) details.push(`请假 ${formatAttendanceHours(impact.leaveHours)}`);
+  if (impact.overtimeHours) details.push(`加班 ${formatAttendanceHours(impact.overtimeHours)}`);
+  if (impact.idleMinutes) details.push(`工间留白 ${formatAttendanceMinutes(impact.idleMinutes)}`);
+  $("#attendanceRecordSummary").textContent = details.length ? details.join(" · ") : "未选择请假、加班或工间留白";
+  $("#idleSyncedTime").textContent = formatAttendanceMinutes(impact.syncedIdleMinutes);
+  $("#idleTotalTime").textContent = formatAttendanceMinutes(impact.idleMinutes);
+  $("#leaveFields").hidden = !form.elements.leaveEnabled.checked;
+  $("#leaveCustomField").hidden = !form.elements.leaveEnabled.checked || form.elements.leaveDurationMode.value !== "custom";
+  $("#overtimeFields").hidden = !form.elements.overtimeEnabled.checked;
+  $("#idleFields").hidden = !form.elements.idleEnabled.checked;
+}
+
+function openAttendanceDialog(dateKey) {
+  const date = parseDateOnly(dateKey);
+  if (!date || !isEmployedOn(date, state.config)) return;
+  editingAttendanceDate = dateKey;
+  const form = $("#attendanceForm");
+  const record = getAttendanceRecord(dateKey);
+  const rates = getRates(state.config, date);
+  const standardHours = rates.workSeconds / 3600;
+  const context = attendanceDateContext(date);
+  const syncedIdleSeconds = getBreakSecondsForDate(state.breakSessions, date);
+  const hasSyncedIdle = syncedIdleSeconds > 0;
+  const maximumManualIdleMinutes = getMaximumManualIdleMinutes(state.config, date, syncedIdleSeconds);
+  form.reset();
+  $("#attendanceDialogTitle").textContent = goalDate.format(date);
+  $("#attendanceOfficialState").textContent = context.detail;
+  $("#attendanceBaseStatus").textContent = context.status;
+  $("#attendanceStandardHours").textContent = `${Number(standardHours.toFixed(1))} 小时`;
+  const future = isFutureCalendarDate(date);
+  $("#attendanceRecordKind").textContent = future ? "未来计划" : record || hasSyncedIdle ? "已有记录" : "实际记录";
+  $("#attendanceFutureNote").hidden = !future;
+  $("#leaveUnavailable").hidden = context.canLeave;
+  form.elements.leaveEnabled.disabled = !context.canLeave;
+  form.elements.leaveEnabled.checked = Boolean(record?.leaveEnabled && context.canLeave);
+  const savedLeaveHours = Math.max(0, Number(record?.leaveHours) || standardHours);
+  form.elements.leaveDurationMode.value = Math.abs(savedLeaveHours - standardHours) < 0.01
+    ? "full" : Math.abs(savedLeaveHours - standardHours / 2) < 0.01 ? "half" : "custom";
+  form.elements.leaveHours.max = String(standardHours);
+  form.elements.leaveHours.value = String(Math.min(standardHours, savedLeaveHours || 1));
+  form.elements.overtimeEnabled.checked = Boolean(record?.overtimeEnabled);
+  form.elements.overtimeHours.value = String(Math.max(0.5, Number(record?.overtimeHours) || 1));
+  $("#idleUnavailable").hidden = context.canLeave;
+  form.elements.idleEnabled.disabled = !context.canLeave || hasSyncedIdle;
+  form.elements.idleEnabled.checked = Boolean(context.canLeave && (hasSyncedIdle || record?.idleEnabled));
+  form.elements.idleManualMinutes.max = String(maximumManualIdleMinutes);
+  form.elements.idleManualMinutes.value = String(Math.min(maximumManualIdleMinutes, Math.max(0, Number(record?.idleManualMinutes) || 0)));
+  $("#idleManualLimit").textContent = `最多可补录 ${maximumManualIdleMinutes} 分钟，留白合计需小于 ${Number(standardHours.toFixed(1))} 小时`;
+  $("#idleToggleLabel").textContent = hasSyncedIdle ? "片刻已同步" : "启用工间留白";
+  form.elements.note.value = record?.note || "";
+  $("#deleteAttendanceBtn").hidden = !record;
+  $("#attendanceError").textContent = "";
+  updateAttendancePreview();
+  $("#attendanceDialog").showModal();
+}
+
+function saveAttendance(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const draft = attendanceDraftFromForm();
+  const date = parseDateOnly(draft.date);
+  const standardHours = getRates(state.config, date).workSeconds / 3600;
+  const maximumManualIdleMinutes = getMaximumManualIdleMinutes(state.config, date, getBreakSecondsForDate(state.breakSessions, date));
+  const error = $("#attendanceError");
+  error.textContent = "";
+  if (!draft.leaveEnabled && !draft.overtimeEnabled && !draft.idleEnabled) {
+    error.textContent = "请至少开启请假、加班或工间留白；如需清空已有记录，请使用删除记录。";
+    return;
+  }
+  if (draft.leaveEnabled && (!(draft.leaveHours > 0) || draft.leaveHours > standardHours)) {
+    error.textContent = `请假时长应大于 0 且不超过 ${standardHours} 小时。`;
+    return;
+  }
+  if (draft.overtimeEnabled && (!(draft.overtimeHours > 0) || draft.overtimeHours > 24)) {
+    error.textContent = "加班时长应大于 0 且不超过 24 小时。";
+    return;
+  }
+  if (draft.idleEnabled && (!Number.isInteger(draft.idleManualMinutes) || draft.idleManualMinutes < 0 || draft.idleManualMinutes > maximumManualIdleMinutes)) {
+    error.textContent = `补录时长必须小于当天标准工时；当前最多可补录 ${maximumManualIdleMinutes} 分钟。`;
+    return;
+  }
+  const existing = getAttendanceRecord(draft.date);
+  state.attendanceRecords = existing
+    ? state.attendanceRecords.map((record) => record.date === draft.date ? draft : record)
+    : [...state.attendanceRecords, draft];
+  saveState();
+  $("#attendanceDialog").close();
+  editingAttendanceDate = null;
+  renderCalendar();
+  notify(existing ? "考勤记录已更新" : isFutureCalendarDate(date) ? "考勤计划已保存" : "考勤记录已保存");
+}
+
+function deleteAttendance() {
+  if (!editingAttendanceDate || !confirm("确定删除这一天的个人考勤记录吗？已同步的片刻计时不会被删除。")) return;
+  state.attendanceRecords = state.attendanceRecords.filter((record) => record.date !== editingAttendanceDate);
+  saveState();
+  $("#attendanceDialog").close();
+  editingAttendanceDate = null;
+  renderCalendar();
+  notify("考勤记录已删除");
+}
+
+function closeAttendanceDialog() {
+  $("#attendanceDialog").close();
+  editingAttendanceDate = null;
 }
 
 function updateConverter(todayEarned = getDayProgress(new Date(), state.config).earned, rates = getRates(state.config)) {
@@ -539,13 +809,30 @@ function updateConverter(todayEarned = getDayProgress(new Date(), state.config).
   $$(".item-card").forEach((card) => {
     const item = state.items.find((entry) => entry.id === card.dataset.id);
     if (!item) return;
-    const goal = getGoalProgress(item, state.config, new Date());
+    const now = new Date();
+    const goal = getGoalProgress(item, state.config, now);
+    const isDeadlinePlan = item.planMode === "date" && parseDateOnly(item.targetDate);
+    const deadline = isDeadlinePlan ? getGoalDeadlinePlan(item, state.config, item.targetDate, now) : null;
+    const deadlineDate = isDeadlinePlan ? parseDateOnly(item.targetDate) : null;
     card.querySelector(".item-time").textContent = `价格相当于 ${formatWorkDuration(item.price / rates.perSecond)} 工作时间`;
-    card.querySelector(".item-daily").textContent = `每天投入 ${money(item.dailyContribution)}`;
+    card.querySelector(".item-plan-mode").textContent = isDeadlinePlan ? "按目标日期" : "按投入金额";
+    card.querySelector(".item-daily").textContent = isDeadlinePlan
+      ? `每个工作日需投入 ${money(deadline?.possible ? deadline.requiredDaily : item.dailyContribution)}`
+      : `每个工作日投入 ${money(item.dailyContribution)}`;
     card.querySelector(".item-progress-value").textContent = `${money(goal.allocated)} / ${money(item.price)}`;
     card.querySelector(".goal-progress-bar").style.width = `${goal.progress * 100}%`;
-    card.querySelector(".item-remaining").textContent = goal.remaining ? `还需 ${goal.remainingWorkdays} 个工作日` : "目标已达成";
-    card.querySelector(".item-goal-date").textContent = goal.remaining && goal.targetDate ? `预计 ${goalDate.format(goal.targetDate)} 可以买到` : "已经攒够，可以安排购买";
+    if (isDeadlinePlan && goal.remaining) {
+      card.querySelector(".item-remaining").textContent = deadline?.possible ? `还需 ${deadline.remainingWorkdays} 个工作日` : "目标日期已过";
+      card.querySelector(".item-goal-date").textContent = `计划 ${goalDate.format(deadlineDate)} 前买到`;
+      card.querySelector(".item-monthly").textContent = deadline?.possible
+        ? `本月建议 ${money(deadline.currentMonthAmount)} · 月均 ${money(deadline.averageMonthly)}`
+        : "请编辑并调整目标日期";
+      card.querySelector(".item-monthly").hidden = false;
+    } else {
+      card.querySelector(".item-remaining").textContent = goal.remaining ? `还需 ${goal.remainingWorkdays} 个工作日` : "目标已达成";
+      card.querySelector(".item-goal-date").textContent = goal.remaining && goal.targetDate ? `预计 ${goalDate.format(goal.targetDate)} 可以买到` : "已经攒够，可以安排购买";
+      card.querySelector(".item-monthly").hidden = true;
+    }
   });
 }
 
@@ -559,11 +846,12 @@ function renderItems() {
     <article class="item-card" data-id="${item.id}">
       <div class="item-actions"><button class="edit-item" title="编辑项目">编辑</button><button class="delete-item" title="删除项目" aria-label="删除项目">×</button></div>
       <h3>${escapeHtml(item.name)}</h3>
-      <span class="item-price">目标 ${money(item.price)}</span>
+      <div class="item-meta"><span class="item-price">目标 ${money(item.price)}</span><span class="item-plan-mode"></span></div>
       <div class="item-progress-head"><span class="item-daily"></span><span class="item-progress-value"></span></div>
       <div class="goal-progress-track"><div class="goal-progress-bar"></div></div>
       <strong class="item-remaining"></strong>
       <span class="item-goal-date"></span>
+      <span class="item-monthly" hidden></span>
       <span class="item-time"></span>
     </article>`).join("");
   $$(".delete-item").forEach((button) => button.addEventListener("click", () => deleteItem(button.closest(".item-card").dataset.id)));
@@ -665,14 +953,92 @@ function openItemDialog(id = null) {
   const item = state.items.find((entry) => entry.id === id);
   const form = $("#itemForm");
   form.reset();
+  form.elements.targetDate.min = localDateValue();
   $("#itemDialogTitle").textContent = item ? "编辑想买项目" : "新增想买项目";
   $("#saveItemBtn").textContent = item ? "保存修改" : "保存项目";
+  $("#itemFormError").textContent = "";
   if (item) {
     form.elements.name.value = item.name;
     form.elements.price.value = item.price;
     form.elements.dailyContribution.value = item.dailyContribution;
+    form.elements.planMode.value = item.planMode === "date" ? "date" : "amount";
+    form.elements.targetDate.value = item.targetDate || "";
   }
+  toggleGoalPlanFields();
   $("#itemDialog").showModal();
+}
+
+function toggleGoalPlanFields() {
+  const form = $("#itemForm");
+  const isDeadlinePlan = form.elements.planMode.value === "date";
+  $("#goalAmountField").hidden = isDeadlinePlan;
+  $("#goalDateField").hidden = !isDeadlinePlan;
+  form.elements.dailyContribution.required = !isDeadlinePlan;
+  form.elements.targetDate.required = isDeadlinePlan;
+  $("#itemFormError").textContent = "";
+  updateGoalPlanPreview();
+}
+
+function updateGoalPlanPreview() {
+  const form = $("#itemForm");
+  const preview = $("#goalPlanPreview");
+  if (form.elements.planMode.value !== "date") {
+    preview.hidden = true;
+    return;
+  }
+
+  const price = Number(form.elements.price.value);
+  const targetDateValue = form.elements.targetDate.value;
+  const targetDate = parseDateOnly(targetDateValue);
+  if (!(price > 0) || !targetDate) {
+    preview.hidden = true;
+    return;
+  }
+
+  const now = new Date();
+  const existing = state.items.find((item) => item.id === editingItemId);
+  const allocated = existing ? getGoalProgress(existing, state.config, now).allocated : 0;
+  const draft = {
+    price,
+    dailyContribution: 0,
+    baseAllocated: Math.min(price, allocated),
+    planStartedAt: now.getTime(),
+    createdAt: existing?.createdAt || now.getTime()
+  };
+  const plan = getGoalDeadlinePlan(draft, state.config, targetDateValue, now);
+  preview.hidden = false;
+
+  if (!plan.possible) {
+    $("#goalRequiredDaily").textContent = "—";
+    $("#goalCurrentMonth").textContent = "—";
+    $("#goalAverageMonth").textContent = "—";
+    $("#goalPlanResult").textContent = targetDate < new Date(now.getFullYear(), now.getMonth(), now.getDate())
+      ? "目标日期已经过去，请选择今天或之后的日期。"
+      : "这个日期前没有可用工作时间，请把目标日期向后调整。";
+    $("#goalMonthlySchedule").innerHTML = "";
+    $("#goalPlanNote").textContent = "";
+    return;
+  }
+
+  $("#goalRequiredDaily").textContent = money(plan.requiredDaily);
+  $("#goalCurrentMonth").textContent = money(plan.currentMonthAmount);
+  $("#goalAverageMonth").textContent = money(plan.averageMonthly);
+  $("#goalPlanResult").textContent = plan.remaining
+    ? `剩余 ${money(plan.remaining)}，共安排 ${plan.remainingWorkdays} 个法定工作日。`
+    : "当前累计金额已经达到目标。";
+  $("#goalMonthlySchedule").innerHTML = plan.monthlySchedule.map((entry) => {
+    const [year, month] = entry.month.split("-").map(Number);
+    return `<div><span>${goalMonth.format(new Date(year, month - 1, 1))}</span><strong>${money(entry.amount)}</strong></div>`;
+  }).join("");
+
+  const notes = [];
+  if (plan.remaining && plan.contributionDate && plan.contributionDate < targetDate) {
+    notes.push(`目标日非有效工作日时，将在 ${goalDate.format(plan.contributionDate)} 前完成投入。`);
+  }
+  const unsupportedYears = unsupportedScheduleYears(now, targetDate);
+  if (unsupportedYears.length) notes.push(`${unsupportedYears.join("、")} 年法定安排尚未内置，暂按周一至周五估算。`);
+  else notes.push("已按国家法定节假日及调休补班安排计算。");
+  $("#goalPlanNote").textContent = notes.join(" ");
 }
 
 function renderSettingsSummary() {
@@ -720,11 +1086,62 @@ function saveItem(event) {
   }
   const data = Object.fromEntries(new FormData(event.currentTarget));
   const existing = state.items.find((item) => item.id === editingItemId);
+  const now = new Date();
+  const price = Number(data.price);
+  const planMode = data.planMode === "date" ? "date" : "amount";
+  const targetDate = planMode === "date" ? data.targetDate : "";
+  const inputDaily = Number(data.dailyContribution);
+  const error = $("#itemFormError");
+
+  if (!data.name.trim() || !(price > 0)) {
+    error.textContent = "请填写名称和有效的目标价格。";
+    return;
+  }
+  if (planMode === "amount" && !(inputDaily > 0)) {
+    error.textContent = "每个工作日投入金额必须大于 0。";
+    return;
+  }
+  if (planMode === "date" && !parseDateOnly(targetDate)) {
+    error.textContent = "请选择有效的目标日期。";
+    return;
+  }
+
+  const planChanged = !existing
+    || price !== Number(existing.price)
+    || planMode !== (existing.planMode === "date" ? "date" : "amount")
+    || (planMode === "amount" && inputDaily !== Number(existing.dailyContribution))
+    || (planMode === "date" && targetDate !== existing.targetDate);
+  const previousAllocated = existing ? getGoalProgress(existing, state.config, now).allocated : 0;
+  const baseAllocated = planChanged ? Math.min(price, previousAllocated) : Math.min(price, Math.max(0, Number(existing?.baseAllocated) || 0));
+  const planStartedAt = planChanged ? now.getTime() : Number(existing?.planStartedAt) || now.getTime();
+
+  let dailyContribution = planMode === "amount" ? inputDaily : Number(existing?.dailyContribution) || 0;
+  if (planMode === "date" && planChanged) {
+    const plan = getGoalDeadlinePlan({
+      price,
+      dailyContribution: 0,
+      baseAllocated,
+      planStartedAt,
+      createdAt: existing?.createdAt || now.getTime()
+    }, state.config, targetDate, now);
+    if (!plan.possible) {
+      error.textContent = parseDateOnly(targetDate) < new Date(now.getFullYear(), now.getMonth(), now.getDate())
+        ? "目标日期不能早于今天。"
+        : "该日期前没有可用工作时间，请选择更晚的日期。";
+      return;
+    }
+    dailyContribution = plan.requiredDaily;
+  }
+
   const item = {
     id: existing?.id || `custom-${Date.now()}`,
     name: data.name.trim(),
-    price: Number(data.price),
-    dailyContribution: Number(data.dailyContribution),
+    price,
+    planMode,
+    targetDate,
+    dailyContribution,
+    baseAllocated,
+    planStartedAt,
     createdAt: existing?.createdAt || Date.now()
   };
   if (existing) state.items = state.items.map((entry) => entry.id === existing.id ? item : entry);
@@ -733,6 +1150,7 @@ function saveItem(event) {
   saveState();
   editingItemId = null;
   event.currentTarget.reset();
+  error.textContent = "";
   $("#itemDialog").close();
   renderItems();
   notify(existing ? "想买项目已更新" : "想买项目已添加");
@@ -754,6 +1172,7 @@ function togglePaidBreak() {
     notify(`已结算 ${formatWorkDuration(durationSeconds)}`);
   }
   saveState();
+  renderCalendar();
   updateLive();
 }
 
@@ -794,7 +1213,7 @@ function toggleBossMode(force) {
 }
 
 function openMini() {
-  const popup = window.open(`${location.origin}/?mini=1`, "salary-grid-mini", "popup=yes,width=420,height=260,resizable=yes");
+  const popup = window.open(new URL("../?mini=1", import.meta.url), "salary-grid-mini", "popup=yes,width=420,height=260,resizable=yes");
   if (!popup) notify("浏览器阻止了弹窗，请允许后重试");
 }
 
@@ -815,9 +1234,19 @@ function init() {
   $("#editSettingsBtn").addEventListener("click", openSettings);
   $("#settingsForm").addEventListener("submit", saveSettings);
   $("#itemForm").addEventListener("submit", saveItem);
+  $$("#itemForm [name=planMode]").forEach((input) => input.addEventListener("change", toggleGoalPlanFields));
+  $("#itemForm [name=price]").addEventListener("input", updateGoalPlanPreview);
+  $("#itemForm [name=targetDate]").addEventListener("input", updateGoalPlanPreview);
   $("#expenseForm").addEventListener("submit", saveExpense);
   $("#bookForm").addEventListener("submit", saveBook);
   $("#transactionForm").addEventListener("submit", saveTransaction);
+  $("#attendanceForm").addEventListener("submit", saveAttendance);
+  $("#attendanceForm").addEventListener("input", updateAttendancePreview);
+  $("#attendanceForm").addEventListener("change", updateAttendancePreview);
+  $("#closeAttendanceBtn").addEventListener("click", closeAttendanceDialog);
+  $("#cancelAttendanceBtn").addEventListener("click", closeAttendanceDialog);
+  $("#deleteAttendanceBtn").addEventListener("click", deleteAttendance);
+  $("#attendanceDialog").addEventListener("close", () => { editingAttendanceDate = null; });
   $$("#transactionForm [name=type]").forEach((input) => input.addEventListener("change", updateCategoryOptions));
   $("#transactionCategory").addEventListener("change", toggleCustomCategoryField);
   $("#transactionImages").addEventListener("change", addTransactionImages);
@@ -838,12 +1267,12 @@ function init() {
   $("#bossBtn").addEventListener("click", () => toggleBossMode(true));
   $("#exitBossBtn").addEventListener("click", () => toggleBossMode(false));
   $("#miniBtn").addEventListener("click", openMini);
-  $("#closeMiniBtn").addEventListener("click", () => { if (window.opener) window.close(); else location.href = "/"; });
+  $("#closeMiniBtn").addEventListener("click", () => { if (window.opener) window.close(); else location.href = new URL("../", import.meta.url).href; });
   $("#prevMonth").addEventListener("click", () => { calendarCursor.setMonth(calendarCursor.getMonth() - 1); renderCalendar(); });
   $("#nextMonth").addEventListener("click", () => { calendarCursor.setMonth(calendarCursor.getMonth() + 1); renderCalendar(); });
   $("#currentMonth").addEventListener("click", () => { calendarCursor = new Date(); calendarCursor.setDate(1); renderCalendar(); });
   $("#clearDataBtn").addEventListener("click", async () => {
-    if (!confirm("确定清除全部本地设置、账本流水、想买项目、消费清单和离席记录吗？此操作无法撤销。")) return;
+    if (!confirm("确定清除全部本地设置、账本流水、想买项目、消费清单、个人考勤和离席记录吗？此操作无法撤销。")) return;
     localStorage.removeItem(STORAGE_KEY);
     await clearAttachments().catch(() => {});
     state = structuredClone(initialState);
@@ -877,7 +1306,20 @@ function init() {
   updateLive();
   setInterval(() => updateLive(new Date()), 1000);
 
-  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("/sw.js").catch(() => {});
+  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let reloadingForUpdate = false;
+    if (hadController) {
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        if (reloadingForUpdate) return;
+        reloadingForUpdate = true;
+        location.reload();
+      });
+    }
+    navigator.serviceWorker.register(new URL("../sw.js", import.meta.url), { updateViaCache: "none" })
+      .then((registration) => registration.update())
+      .catch(() => {});
+  }
 }
 
 init();

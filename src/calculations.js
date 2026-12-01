@@ -1,4 +1,4 @@
-import { getHolidayInfo } from "./holiday-calendar.js";
+import { getHolidayInfo } from "./holiday-calendar.js?v=20";
 
 export const DEFAULT_CONFIG = Object.freeze({
   salary: 10000,
@@ -171,33 +171,170 @@ export function getMonthStats(date, config, now = new Date()) {
   };
 }
 
+function clampNumber(value, minimum, maximum) {
+  return Math.min(maximum, Math.max(minimum, Number(value) || 0));
+}
+
+function dateKey(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function timestampDate(value) {
+  const numeric = Number(value);
+  return new Date(Number.isFinite(numeric) ? numeric : value);
+}
+
+export function getBreakSecondsForDate(breakSessions, dateValue) {
+  const date = dateValue instanceof Date ? startOfDay(dateValue) : parseDateOnly(dateValue);
+  if (!date) return 0;
+  const target = dateKey(date);
+  return (Array.isArray(breakSessions) ? breakSessions : []).reduce((total, session) => {
+    const startedAt = timestampDate(session?.startedAt);
+    if (Number.isNaN(startedAt.getTime()) || dateKey(startedAt) !== target) return total;
+    return total + Math.max(0, Number(session?.durationSeconds) || 0);
+  }, 0);
+}
+
+export function getMaximumManualIdleMinutes(config, dateValue, syncedIdleSeconds = 0) {
+  const date = dateValue instanceof Date ? startOfDay(dateValue) : parseDateOnly(dateValue);
+  if (!date) return 0;
+  const maximumMinutes = getRates(config, date).workSeconds / 60;
+  const syncedMinutes = clampNumber(Number(syncedIdleSeconds) / 60, 0, maximumMinutes);
+  return Math.max(0, Math.ceil(maximumMinutes - syncedMinutes) - 1);
+}
+
+export function getAttendanceImpact(record, config, dateValue = record?.date, syncedIdleSeconds = 0) {
+  const date = dateValue instanceof Date ? startOfDay(dateValue) : parseDateOnly(dateValue);
+  if (!date || !isEmployedOn(date, config)) {
+    return { leaveHours: 0, overtimeHours: 0, idleMinutes: 0, syncedIdleMinutes: 0, manualIdleMinutes: 0 };
+  }
+
+  const rates = getRates(config, date);
+  const standardHours = rates.workSeconds / 3600;
+  const workday = isWorkday(date);
+  const leaveHours = record?.leaveEnabled && workday
+    ? clampNumber(record.leaveHours, 0, standardHours)
+    : 0;
+  const overtimeHours = record?.overtimeEnabled ? clampNumber(record.overtimeHours, 0, 24) : 0;
+  const maximumMinutes = standardHours * 60;
+  const syncedIdleMinutes = workday ? clampNumber(Number(syncedIdleSeconds) / 60, 0, maximumMinutes) : 0;
+  const manualIdleMinutes = record?.idleEnabled && workday
+    ? clampNumber(record.idleManualMinutes, 0, getMaximumManualIdleMinutes(config, date, syncedIdleSeconds))
+    : 0;
+  return {
+    leaveHours,
+    overtimeHours,
+    idleMinutes: syncedIdleMinutes + manualIdleMinutes,
+    syncedIdleMinutes,
+    manualIdleMinutes
+  };
+}
+
+export function getAttendanceMonthSummary(records, date, config, now = new Date(), breakSessions = []) {
+  const year = date.getFullYear();
+  const month = date.getMonth();
+  const today = startOfDay(now);
+  const summary = {
+    leaveHours: 0,
+    overtimeHours: 0,
+    idleMinutes: 0,
+    plannedLeaveHours: 0,
+    plannedOvertimeHours: 0,
+    plannedIdleMinutes: 0,
+    recordCount: 0,
+    futureCount: 0
+  };
+
+  const recordsByDate = new Map();
+  for (const record of Array.isArray(records) ? records : []) {
+    const recordDate = parseDateOnly(record?.date);
+    if (!recordDate || recordDate.getFullYear() !== year || recordDate.getMonth() !== month) continue;
+    recordsByDate.set(record.date, record);
+  }
+  const dates = new Set(recordsByDate.keys());
+  for (const session of Array.isArray(breakSessions) ? breakSessions : []) {
+    const startedAt = timestampDate(session?.startedAt);
+    if (Number.isNaN(startedAt.getTime()) || startedAt.getFullYear() !== year || startedAt.getMonth() !== month) continue;
+    dates.add(dateKey(startedAt));
+  }
+
+  for (const recordDateKey of dates) {
+    const recordDate = parseDateOnly(recordDateKey);
+    if (!recordDate) continue;
+    const impact = getAttendanceImpact(recordsByDate.get(recordDateKey), config, recordDate, getBreakSecondsForDate(breakSessions, recordDate));
+    if (!(impact.leaveHours > 0 || impact.overtimeHours > 0 || impact.idleMinutes > 0)) continue;
+    summary.recordCount += 1;
+    summary.leaveHours += impact.leaveHours;
+    summary.overtimeHours += impact.overtimeHours;
+    summary.idleMinutes += impact.idleMinutes;
+    if (recordDate > today) {
+      summary.futureCount += 1;
+      summary.plannedLeaveHours += impact.leaveHours;
+      summary.plannedOvertimeHours += impact.overtimeHours;
+      summary.plannedIdleMinutes += impact.idleMinutes;
+    }
+  }
+  return summary;
+}
+
 function nextWorkday(date, config) {
   const next = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1);
   while (!isWorkday(next) || !isEmployedOn(next, config)) next.setDate(next.getDate() + 1);
   return next;
 }
 
-export function getGoalProgress(item, config, now = new Date()) {
-  const price = Math.max(0, Number(item.price) || 0);
-  const dailyContribution = Math.max(0, Number(item.dailyContribution) || 0);
+function sameDay(left, right) {
+  return left.getFullYear() === right.getFullYear()
+    && left.getMonth() === right.getMonth()
+    && left.getDate() === right.getDate();
+}
+
+function getPlanStart(item, now) {
+  const explicit = Number(item.planStartedAt);
+  if (Number.isFinite(explicit) && explicit > 0) {
+    const planStart = new Date(explicit);
+    if (!Number.isNaN(planStart.getTime())) return planStart;
+  }
   const created = new Date(Number(item.createdAt) || now.getTime());
+  return startOfDay(Number.isNaN(created.getTime()) ? now : created);
+}
+
+function getContributionUnits(item, config, now) {
+  const planStart = getPlanStart(item, now);
+  if (planStart > now) return 0;
+
+  const firstDay = startOfDay(planStart);
   const today = startOfDay(now);
   const joinDate = parseDateOnly(config.joinDate);
-  let cursor = startOfDay(created);
-  if (joinDate && cursor < joinDate) cursor = joinDate;
-  let contributionDays = 0;
+  let cursor = joinDate && firstDay < joinDate ? new Date(joinDate) : new Date(firstDay);
+  let units = 0;
 
   while (cursor < today) {
-    if (isWorkday(cursor) && isEmployedOn(cursor, config)) contributionDays += 1;
+    if (isWorkday(cursor) && isEmployedOn(cursor, config)) {
+      units += sameDay(cursor, firstDay) ? Math.max(0, 1 - getDayProgress(planStart, config).progress) : 1;
+    }
     cursor.setDate(cursor.getDate() + 1);
   }
 
-  const todayProgress = cursor.getTime() === today.getTime() && isWorkday(now) && isEmployedOn(now, config)
-    ? getDayProgress(now, config).progress
-    : 0;
-  contributionDays += todayProgress;
+  if (cursor.getTime() === today.getTime() && isWorkday(now) && isEmployedOn(now, config)) {
+    const startProgress = sameDay(firstDay, today) ? getDayProgress(planStart, config).progress : 0;
+    units += Math.max(0, getDayProgress(now, config).progress - startProgress);
+  }
+  return units;
+}
 
-  const allocated = Math.min(price, contributionDays * dailyContribution);
+function ceilCents(value) {
+  return Math.ceil((Math.max(0, Number(value) || 0) - Number.EPSILON) * 100) / 100;
+}
+
+export function getGoalProgress(item, config, now = new Date()) {
+  const price = Math.max(0, Number(item.price) || 0);
+  const dailyContribution = Math.max(0, Number(item.dailyContribution) || 0);
+  const today = startOfDay(now);
+  const contributionDays = getContributionUnits(item, config, now);
+  const baseAllocated = Math.max(0, Number(item.baseAllocated) || 0);
+  const todayProgress = isWorkday(now) && isEmployedOn(now, config) ? getDayProgress(now, config).progress : 0;
+  const allocated = Math.min(price, baseAllocated + contributionDays * dailyContribution);
   const remaining = Math.max(0, price - allocated);
   const progress = price ? allocated / price : 0;
   if (!remaining || !dailyContribution) {
@@ -217,6 +354,96 @@ export function getGoalProgress(item, config, now = new Date()) {
   let targetDate = today;
   for (let day = 0; day < futureFullDays; day += 1) targetDate = nextWorkday(targetDate, config);
   return { allocated, remaining, progress, contributionDays, remainingWorkdays, targetDate };
+}
+
+export function getGoalDeadlinePlan(item, config, targetDateValue, now = new Date()) {
+  const targetDate = parseDateOnly(targetDateValue);
+  const today = startOfDay(now);
+  const goal = getGoalProgress(item, config, now);
+  const remaining = goal.remaining;
+  if (!targetDate || targetDate < today) {
+    return {
+      possible: false,
+      targetDate,
+      remaining,
+      requiredDaily: 0,
+      averageMonthly: 0,
+      currentMonthAmount: 0,
+      remainingWorkdays: 0,
+      contributionDate: null,
+      monthlySchedule: []
+    };
+  }
+
+  const monthUnits = new Map();
+  let totalUnits = 0;
+  let remainingWorkdays = 0;
+  let contributionDate = null;
+  const cursor = new Date(today);
+
+  while (cursor <= targetDate) {
+    if (isWorkday(cursor) && isEmployedOn(cursor, config)) {
+      const units = sameDay(cursor, today) ? Math.max(0, 1 - getDayProgress(now, config).progress) : 1;
+      if (units > 0) {
+        const monthKey = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, "0")}`;
+        monthUnits.set(monthKey, (monthUnits.get(monthKey) || 0) + units);
+        totalUnits += units;
+        remainingWorkdays += 1;
+        contributionDate = new Date(cursor);
+      }
+    }
+    cursor.setDate(cursor.getDate() + 1);
+  }
+
+  if (!remaining) {
+    return {
+      possible: true,
+      targetDate,
+      remaining,
+      requiredDaily: 0,
+      averageMonthly: 0,
+      currentMonthAmount: 0,
+      remainingWorkdays: 0,
+      contributionDate: today,
+      monthlySchedule: []
+    };
+  }
+
+  if (!totalUnits) {
+    return {
+      possible: false,
+      targetDate,
+      remaining,
+      requiredDaily: 0,
+      averageMonthly: 0,
+      currentMonthAmount: 0,
+      remainingWorkdays: 0,
+      contributionDate: null,
+      monthlySchedule: []
+    };
+  }
+
+  const requiredDaily = ceilCents(remaining / totalUnits);
+  let unallocated = remaining;
+  const monthlySchedule = [...monthUnits].map(([month, units]) => {
+    const amount = Math.min(unallocated, ceilCents(requiredDaily * units));
+    unallocated = Math.max(0, unallocated - amount);
+    return { month, units, amount };
+  });
+  const currentMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
+  const currentMonthAmount = monthlySchedule.find((entry) => entry.month === currentMonth)?.amount || 0;
+
+  return {
+    possible: true,
+    targetDate,
+    remaining,
+    requiredDaily,
+    averageMonthly: ceilCents(remaining / monthlySchedule.length),
+    currentMonthAmount,
+    remainingWorkdays,
+    contributionDate,
+    monthlySchedule
+  };
 }
 
 export function getNetIncomeSummary(expenses, config, date = new Date()) {
